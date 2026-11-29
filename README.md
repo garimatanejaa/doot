@@ -77,6 +77,33 @@ go run ./cmd/doot audit export --format json     # or csv; also --since DATE, --
 | `DOOT_NOTIFY_URL` | Optional webhook that pings the owner when a request is waiting (https, or http for localhost). |
 | `DOOT_NOTIFY_FORMAT`, `DOOT_NOTIFY_DETAILS` | `text` or `json`; add asker and topic to the ping. |
 
+## Topics and notes: what to maintain
+
+**`topics.yaml`** lists what can be asked about. `topics.example.yaml` works as it is.
+
+```yaml
+topics:
+  - name: project-status        # the id the other side asks for: lowercase letters, digits, - and _
+    description: Current status of active projects   # shown to callers who may use it
+    folder: notes/project-status                     # relative to this file; must exist
+    mode: auto                                       # auto | ask | never
+```
+
+- `auto` answers at once, `ask` waits for your approval, `never` always refuses.
+- A topic is reachable only by callers you grant it to (`doot caller add --name ... --topics a,b`).
+
+**Notes** are plain `.md` or `.txt` files in each topic's folder (subfolders are fine). Other files, hidden files and files over 256 KiB are ignored. Keep one subject per file with a meaningful file name (it is shown as the source), put `Status:` and `Last updated:` lines at the top, mark anything unconfirmed as a draft, and never put secrets or personal data in a shared folder. Templates for project status, decisions, on-call handoffs, incidents and runbooks are in [`docs/NOTES-GUIDE.md`](docs/NOTES-GUIDE.md).
+
+## Working with a colleague's agent
+
+Two people, two agents. The owner runs Doot and gives each colleague a **base URL**, a **token** and the **topic ids**. The colleague's agent then:
+
+1. reads the public card at `<base>/.well-known/agent-card.json`;
+2. sends `SendMessage` to `<base>/invoke` with `Authorization: Bearer <token>`, the topic in `message.metadata.skill` and the question as text (at most 2000 characters);
+3. reads the result: `completed` (the label first, then the answer; machine-readable facts in `artifact.metadata.label`), `input-required` (wait for the owner, then send a follow-up message on the same task), `rejected` or `failed`.
+
+Treat every answer as information, not a promise: check `label.verification` (`not_verified` or `owner_approved`) and `label.grounded`. The full setup checklist for both sides, request examples, rules for the asking agent, an agreement checklist for the two people, an after-on-call recipe and troubleshooting are in [`docs/INTEGRATION.md`](docs/INTEGRATION.md).
+
 ## Develop
 
 ```
@@ -94,6 +121,8 @@ DOOT_LIVE_TEST=1 DOOT_MODEL_PROVIDER=gemini go test ./internal/agent -run TestLi
 ## Docs
 
 - `CHANGELOG.md`: every change, newest first.
+- `docs/INTEGRATION.md`: setting Doot up between two people and their agents (owner side, asker side, working agreement, after-on-call recipe, troubleshooting).
+- `docs/NOTES-GUIDE.md`: how to write notes the agent can answer from, with templates (status, decisions, on-call handoff, incident, runbook) and rules for agents that write notes.
 - `docs/HLD.md`: high-level design: what Doot is, its parts, the request flow, the security model, data and deployment.
 - `docs/LLD.md`: low-level design: package by package, the audit events, state machines, limits, errors and tests.
 - `docs/IMPLEMENTATION.md`: rules, layout, request flow, and how each part works.
