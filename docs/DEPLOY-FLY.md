@@ -62,7 +62,7 @@ Then it shows the exact commands and asks `[y/N]` before running them:
 | 1 | `fly apps create <app>` |
 | 2 | `fly volumes create doot_data --size 1 --region <region> --yes -a <app>` |
 | 3 | `fly secrets import --stage -a <app>` (secrets are sent on standard input, never on a command line) |
-| 4 | `fly deploy -c deploy/fly/fly.local.toml -a <app> --ha=false` (one machine only) |
+| 4 | `fly deploy -c fly.local.toml -a <app> --ha=false` (one machine only), run from the `deploy/fly` folder |
 
 When it finishes it prints the **owner password once**. Save it in a password manager straight away: it is not written anywhere else.
 
@@ -102,8 +102,8 @@ fly ssh console -a <app> -C "doot-admin audit export --format csv" > audit.csv
 | Task | How (replace `<app>`) |
 | --- | --- |
 | Logs | `fly logs -a <app>` |
-| Update to the latest image | `fly deploy -c deploy/fly/fly.local.toml -a <app> --ha=false` (CI publishes a new `latest` whenever `main` changes) |
-| Change topics or modes | edit `deploy/fly/topics.yaml`, then deploy as above |
+| Update to the latest image | **Automatic** once section 7 is set up (every push to `main` deploys). By hand: `cd deploy/fly && fly deploy -c fly.local.toml -a <app> --ha=false`. Run it from `deploy/fly`: Fly looks for `topics.yaml` in the folder you run in, not next to the config file |
+| Change topics or modes | edit `deploy/fly/topics.yaml`; with automatic deploys also re-run `bash deploy/fly/setup-cd.sh` so GitHub has the new copy; then deploy |
 | Rotate the owner password | `NEW="$(openssl rand -base64 32)"; echo "New owner password: $NEW"; printf 'DOOT_OWNER_TOKEN=%s\n' "$NEW" \| fly secrets import -a <app>` (restarts the machine) |
 | Replace the model key | `read -rs K; printf 'ANTHROPIC_API_KEY=%s\n' "$K" \| fly secrets import -a <app>` (use `GEMINI_API_KEY` for Gemini) |
 | Renew the notes token | the same pattern with `NOTES_GIT_TOKEN`. Fine-grained tokens expire; put the date in your calendar |
@@ -114,7 +114,32 @@ fly ssh console -a <app> -C "doot-admin audit export --format csv" > audit.csv
 
 Setting a secret restarts the machine. Restarts drop waiting approvals and tasks (they are in memory); the database, callers and audit trail survive on the volume.
 
-## 7. Risks to know about
+## 7. Deploy automatically when `main` changes
+
+Only the `main` branch deploys to Fly. Other branches never do: they get a temporary **preview** instead (`BRANCH-PREVIEW.md`).
+
+How it works: every push to `main` runs the tests, builds and checks the images, publishes `ghcr.io/<you>/doot-fly:sha-<commit>`, and then the `deploy-fly` job deploys **that exact image** to your app and checks that the live site answers (agent card, the real home page, and 401 on `/invoke` without a token). You can also run the workflow by hand on `main` (Actions, CI, Run workflow) to redeploy without a new commit.
+
+One-time setup, from your computer, with `fly` and `gh` logged in:
+
+```
+bash deploy/fly/setup-cd.sh
+```
+It does this, showing each step and asking first:
+1. creates a GitHub **environment** called `production` that only the `main` branch may deploy to;
+2. creates an **app-scoped Fly deploy token** (it can manage only this one app, and expires after a year) and stores it as the environment secret `FLY_API_TOKEN` without ever printing it;
+3. copies your two non-secret settings files into repository variables, `FLY_TOML` (from `deploy/fly/fly.local.toml`) and `FLY_TOPICS_YAML` (from `deploy/fly/topics.yaml`), because the workflow cannot see files that git ignores.
+
+Until those variables exist, the `deploy-fly` job is skipped, so nothing breaks before you set it up.
+
+Things to know:
+- Secrets other than the deploy token (owner password, model key, notes token) stay in Fly and are not touched by a deploy.
+- The token expires after a year; re-run `setup-cd.sh` to replace it. It can be revoked any time with `fly tokens list` and `fly tokens revoke`.
+- A deploy replaces the single machine, so there is a short outage while it restarts, and waiting approvals (in memory) are dropped. If the new version fails to start, Fly reports the deploy as failed and the check step fails the run; the previous image can be put back with `cd deploy/fly && fly deploy -c fly.local.toml -a <app> --ha=false --image ghcr.io/<you>/doot-fly:sha-<old commit>`.
+- The `setup-flyctl` action is Fly's official one and is not pinned to a version; pin it (its `version:` input) if you want strict reproducibility.
+- This path is **untested**: it follows Fly's and GitHub's documentation, but it has not run yet.
+
+## 8. Risks to know about
 
 - **One machine and one volume** means a short outage on each deploy, and if the physical host fails the machine can be down until Fly recovers it. Fly's own docs recommend two volumes for important apps; Doot cannot use two (one SQLite file, in-memory state).
 - **The volume is tied to one region and one host.** Snapshots are your safety net; export the audit trail for anything you must keep.
@@ -122,7 +147,7 @@ Setting a secret restarts the machine. Restarts drop waiting approvals and tasks
 - **Prices and free-plan terms change.** Look at your Fly dashboard's usage page the first week.
 - **The model provider** receives every question and the notes it reads. See `HLD.md` section 9.
 
-## 8. If something goes wrong
+## 9. If something goes wrong
 
 | Symptom | Likely cause | Fix |
 | --- | --- | --- |

@@ -1,0 +1,211 @@
+# Preview a branch: builds Doot from the branch you pick, runs it on this CI machine with
+# SAMPLE notes and a stand-in model, and gives it a temporary public https address through a
+# free Cloudflare "quick tunnel". Nothing is deployed to Fly. The address is printed on the
+# run's summary page and stops working when the time is up (or when you cancel the run).
+#
+# How to use: GitHub, Actions tab, "Preview branch", "Run workflow", pick your branch.
+# Guide: docs/BRANCH-PREVIEW.md
+name: Preview branch
+
+on:
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: "How long to keep the preview up, in minutes (1 to 60)"
+        required: false
+        default: "20"
+
+# Read-only, and no secrets are used: this repository's logs are public, so a preview must
+# never hold anything private. It uses sample notes and a stand-in model on purpose.
+permissions:
+  contents: read
+
+concurrency:
+  group: preview-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Build the home page
+        working-directory: web
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build:embed
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Build Doot and the stand-in model
+        run: |
+          go build -o "$RUNNER_TEMP/doot" ./cmd/doot
+          go build -o "$RUNNER_TEMP/fakemodel" ./deploy/preview/fakemodel
+
+      - name: Run the preview
+        env:
+          MINUTES: ${{ inputs.minutes }}
+          REF_NAME: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+
+          case "$MINUTES" in ''|*[!0-9]*) echo "minutes must be a whole number"; exit 1 ;; esac
+          if [ "$MINUTES" -lt 1 ] || [ "$MINUTES" -gt 60 ]; then echo "minutes must be between 1 and 60"; exit 1; fi
+
+          W="$RUNNER_TEMP/preview"
+          mkdir -p "$W"
+          cp -r testdata/notes "$W/notes"
+          cat > "$W/topics.yaml" <<YAML
+          topics:
+            - name: project-status
+              description: Project status (sample notes)
+              folder: $W/notes/status
+              mode: auto
+            - name: decisions
+              description: Decisions (sample notes; needs the owner's approval)
+              folder: $W/notes/decisions
+              mode: ask
+          YAML
+
+          pids=""
+          cleanup() { for p in $pids; do kill "$p" 2>/dev/null || true; done; }
+          trap cleanup EXIT
+
+          # 1. The stand-in model (loopback only).
+          "$RUNNER_TEMP/fakemodel" -addr 127.0.0.1:9100 > "$W/fakemodel.log" 2>&1 &
+          pids="$pids $!"
+
+          # 2. A temporary public https address (Cloudflare quick tunnel, no account).
+          curl -fsSL -o "$RUNNER_TEMP/cloudflared" \
+            https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64
+          chmod +x "$RUNNER_TEMP/cloudflared"
+          "$RUNNER_TEMP/cloudflared" tunnel --no-autoupdate --url http://127.0.0.1:8080 > "$W/tunnel.log" 2>&1 &
+          pids="$pids $!"
+          url=""
+          for _ in $(seq 1 90); do
+            url="$(grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' "$W/tunnel.log" | head -1 || true)"
+            [ -n "$url" ] && break
+            sleep 1
+          done
+          if [ -z "$url" ]; then echo "no tunnel address appeared:"; cat "$W/tunnel.log"; exit 1; fi
+          echo "tunnel: $url"
+
+          # 3. Doot itself, built from this branch.
+          export DOOT_TOPICS="$W/topics.yaml" DOOT_DB="$W/doot.db"
+          export DOOT_ADDR=127.0.0.1:8080 DOOT_OWNER_ADDR=127.0.0.1:8081 DOOT_PUBLIC_URL="$url"
+          export DOOT_OWNER_NAME="Preview" DOOT_OWNER_TOKEN="$(openssl rand -base64 32)"
+          export DOOT_MODEL_PROVIDER=anthropic ANTHROPIC_API_KEY=preview-stand-in ANTHROPIC_BASE_URL=http://127.0.0.1:9100
+          export DOOT_RATE_PER_HOUR=120
+          TOKEN="$("$RUNNER_TEMP/doot" caller add --name "Preview tester" --topics project-status,decisions | sed -n 's/^token: //p')"
+          [ -n "$TOKEN" ] || { echo "could not create the preview caller"; exit 1; }
+          "$RUNNER_TEMP/doot" > "$W/doot.log" 2>&1 &
+          DOOT_PID=$!
+          pids="$pids $DOOT_PID"
+
+          for _ in $(seq 1 60); do
+            curl -fsS http://127.0.0.1:8080/.well-known/agent-card.json >/dev/null 2>&1 && break
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8080/.well-known/agent-card.json >/dev/null || { echo "Doot did not start:"; cat "$W/doot.log"; exit 1; }
+
+          # The new address can take a moment to be reachable from outside.
+          for _ in $(seq 1 90); do
+            curl -fsS "$url/.well-known/agent-card.json" >/dev/null 2>&1 && break
+            sleep 2
+          done
+
+          # 4. Checks through the public address, as an outsider would see it.
+          results=""
+          failed=0
+          pass() { results="$results| $1 | passed |"$'\n'; }
+          fail() { results="$results| $1 | **FAILED** |"$'\n'; failed=1; }
+          ask() { # topic, question
+            local body
+            body="$(python3 -c 'import json,sys; print(json.dumps({"jsonrpc":"2.0","id":1,"method":"SendMessage","params":{"message":{"messageId":"p-"+sys.argv[3],"role":"ROLE_USER","parts":[{"text":sys.argv[2]}],"metadata":{"skill":sys.argv[1]}}}}))' "$1" "$2" "$RANDOM")"
+            printf 'header = "Authorization: Bearer %s"\nheader = "A2A-Version: 1.0"\nheader = "Content-Type: application/json"\n' "$TOKEN" |
+              curl -fsS --max-time 60 -K - -d "$body" "$url/invoke"
+          }
+          state_of() { python3 -c 'import json,sys; print(json.load(sys.stdin)["result"]["task"]["status"]["state"])'; }
+
+          home="$(curl -fsS "$url/" || true)"
+          if printf '%s' "$home" | grep -q 'Ask my agent'; then pass "Home page is the real site"; else fail "Home page is the real site"; fi
+
+          card="$(curl -fsS "$url/.well-known/agent-card.json" || true)"
+          if printf '%s' "$card" | python3 -c 'import json,sys; assert json.load(sys.stdin)["skills"] == []' 2>/dev/null; then
+            pass "Agent card lists no topics"; else fail "Agent card lists no topics"; fi
+
+          code="$(curl -s -o /dev/null -w '%{http_code}' -X POST "$url/invoke" || true)"
+          if [ "$code" = 401 ]; then pass "/invoke refuses without a token"; else fail "/invoke refuses without a token (got $code)"; fi
+
+          answer="$(ask project-status "How is the project going?" || true)"
+          state="$(printf '%s' "$answer" | state_of 2>/dev/null || true)"
+          if [ "$state" = TASK_STATE_COMPLETED ] && printf '%s' "$answer" | grep -q 'DOOT ANSWER LABEL' && printf '%s' "$answer" | grep -q 'stand-in model'; then
+            pass "Auto topic answers, with a label"; else fail "Auto topic answers, with a label (state: ${state:-none})"; fi
+
+          asked="$(ask decisions "Why did we choose Go?" || true)"
+          state="$(printf '%s' "$asked" | state_of 2>/dev/null || true)"
+          if [ "$state" = TASK_STATE_INPUT_REQUIRED ]; then pass "Approval topic waits for the owner"; else fail "Approval topic waits for the owner (state: ${state:-none})"; fi
+
+          unknown="$(ask payroll "What does everyone earn?" || true)"
+          state="$(printf '%s' "$unknown" | state_of 2>/dev/null || true)"
+          if [ "$state" = TASK_STATE_REJECTED ]; then pass "Unknown topic is refused"; else fail "Unknown topic is refused (state: ${state:-none})"; fi
+
+          end_epoch=$(( $(date +%s) + MINUTES * 60 ))
+          end_time="$(date -u -d "@$end_epoch" +%H:%M)"
+          {
+            echo "## Preview of \`$REF_NAME\` (\`${SHA:0:7}\`)"
+            echo
+            echo "**Open it:** $url"
+            echo
+            echo "Up until about **$end_time UTC** ($MINUTES minutes). Cancel the run to stop it sooner."
+            echo
+            echo "| Check through the public address | Result |"
+            echo "| --- | --- |"
+            printf '%s' "$results"
+            echo
+            echo "### Try it"
+            echo
+            echo "- Open the address above for the home page. The status badge should say the agent is online."
+            echo "- The agent card is at \`$url/.well-known/agent-card.json\`."
+            echo "- To ask a question as a colleague's agent, use this temporary token (it only works on this preview):"
+            echo
+            echo '```'
+            echo "$TOKEN"
+            echo '```'
+            echo
+            echo '```'
+            echo "DOOT_BASE_URL=$url bash /tmp/ask-fly.sh project-status \"How is the project going?\""
+            echo '```'
+            echo
+            echo "Topics: \`project-status\` (answers at once) and \`decisions\` (waits for approval; the owner page is not exposed in previews)."
+            echo
+            echo "### What a preview is"
+            echo
+            echo "- Built from this branch; **nothing is deployed to Fly**."
+            echo "- **Sample notes only**, and a **stand-in model** that quotes the first note it finds. Answers are not real AI output."
+            echo "- The address is public while it is up. Do not put anything private in a preview: this repository's logs are public."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if [ "$failed" != 0 ]; then
+            echo "One or more checks failed; see the summary."
+            echo "--- doot.log"; tail -n 40 "$W/doot.log"
+            exit 1
+          fi
+
+          echo "Preview is up at $url until $end_time UTC."
+          while [ "$(date +%s)" -lt "$end_epoch" ]; do
+            kill -0 "$DOOT_PID" 2>/dev/null || { echo "Doot stopped"; tail -n 40 "$W/doot.log"; exit 1; }
+            sleep 15
+          done
+          echo "Time is up; shutting the preview down."

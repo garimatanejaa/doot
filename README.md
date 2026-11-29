@@ -128,6 +128,7 @@ DOOT_LIVE_TEST=1 DOOT_MODEL_PROVIDER=gemini go test ./internal/agent -run TestLi
 ## Docs
 
 - `CHANGELOG.md`: every change, newest first.
+- `docs/BRANCH-PREVIEW.md`: trying a branch in a browser before it reaches `main` (a temporary preview; nothing goes to Fly).
 - `web/README.md`: the Next.js home page and how to build it.
 - `docs/DEPLOY-FLY.md`: running Doot on Fly.io (one small machine, a guided `deploy/fly/setup.sh`).
 - `docs/DEPLOY.md`: running Doot on an always-on machine with Docker Compose and Tailscale (files in `deploy/`).
