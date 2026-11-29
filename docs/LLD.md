@@ -19,6 +19,8 @@ internal/a2aserver/ server.go auth.go limits.go ratelimit.go taskstore.go
                  executor.go label.go approvals.go
 internal/approval/ queue.go page.go notifier.go
 internal/store/  store.go audit.go sqlite.go token.go  migrations/*.sql
+deploy/          Dockerfile docker-compose.yml env.example topics.example.yaml backup.sh
+                 notes-sync/sync.sh (+ test-sync.sh)   tailscale/serve.json
 ```
 
 | Package | May import |
@@ -265,7 +267,7 @@ Migrations are embedded, applied in order, each in a transaction, tracked in `sc
 
 **Start-up** (`run` -> `runWith`): `RequireServe`; open the owner listener; `config.Load`; open the store; check `agentTimeout + 5 s <= write timeout`; build the agent; build the queue (recorder = store, notifier if `DOOT_NOTIFY_URL`); build the A2A handler and the owner handler; log a warning for Gemini and, when ask topics exist without a webhook, for missing notifications; serve both with `newHTTPServer` (read-header 10 s, read 30 s, write 2 min, idle 2 min, 64 KiB headers); on cancel, shut both down (5 s). Anything invalid stops start-up before a request is served.
 
-**Commands** (`runCLI`): `caller add --name --topics` (topic names validated; prints the token once as `token: ...`), `caller list`, `caller revoke ID` (an unknown id says only "no caller found"), `audit export [--format json|csv] [--since DATE|RFC3339] [--request ID]`. Export prints nothing until the data is read; JSON is one request per line with nested events, CSV one row per event with cells starting `= + - @ tab CR` prefixed by `'`; a note on stderr says it contains questions and answers. No token or hash is ever included.
+**Commands** (`runCLI`): `caller add --name --topics` (topic names validated; prints the token once as `token: ...`), `caller list`, `caller revoke ID` (an unknown id says only "no caller found"), `audit export [--format json|csv] [--since DATE|RFC3339] [--request ID]`, and `healthcheck` (GET the local agent card; 0 only on a 200, 3 second limit, wildcard listen addresses probed as 127.0.0.1; needs no secrets). Export prints nothing until the data is read; JSON is one request per line with nested events, CSV one row per event with cells starting `= + - @ tab CR` prefixed by `'`; a note on stderr says it contains questions and answers. No token or hash is ever included.
 
 **Adapter** (`approvals.go`): `approvalsAdapter` turns `a2aserver.Pending` into `approval.Item` and an `approval.Item` into `a2aserver.Outcome`.
 
@@ -324,6 +326,8 @@ Run: `go vet ./...` and `go test ./... -race`.
 | live | `internal/agent/live_test.go`, skipped unless `DOOT_LIVE_TEST=1` and the provider's key are set; reads only the sample notes |
 
 The default test run never touches the network.
+
+`.github/workflows/ci.yml` runs all of the above on every push, plus `deploy/notes-sync/test-sync.sh`, validates `deploy/docker-compose.yml`, builds the image and starts it hardened (read-only, non-root, no capabilities), waits for the health check, and checks the public card and the 401 on `/invoke`. On `main` and version tags it publishes the image to GHCR.
 
 ## 14. Extending
 

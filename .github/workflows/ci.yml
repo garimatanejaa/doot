@@ -1,0 +1,143 @@
+# Tests Doot, builds its Docker image, checks the image really starts and reports healthy,
+# and on main and version tags publishes the image to GitHub's container registry (GHCR).
+# It does not deploy anywhere: your server pulls the published image (docs/DEPLOY.md).
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# Nothing gets more than read access unless a job asks for it below.
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: gofmt
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then echo "Not formatted:"; echo "$unformatted"; exit 1; fi
+
+      - run: go vet ./...
+      - run: go build ./...
+
+      # The live smoke test is skipped here: it needs DOOT_LIVE_TEST and a model key.
+      - run: go test ./... -race -count=1
+
+      - name: Notes sync script
+        run: sh deploy/notes-sync/test-sync.sh
+
+      - name: Compose file is valid and demands its settings
+        working-directory: deploy
+        run: |
+          DOOT_PUBLIC_URL=https://doot.example DOOT_OWNER_NAME=CI DOOT_OWNER_TOKEN=x \
+            NOTES_REPO=https://example.com/notes.git docker compose config --quiet
+          if docker compose config --quiet 2>/dev/null; then
+            echo "compose accepted missing required settings"; exit 1
+          fi
+
+  image:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write # to publish the image; only used on pushes, never on pull requests
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      # Build the image once for this machine and keep it locally for the checks below.
+      - name: Build image for checks
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/Dockerfile
+          load: true
+          tags: doot:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: The image runs read-only as non-root and reports healthy
+        run: |
+          set -euo pipefail
+
+          # 1. The binary runs, and the data volume is writable by the non-root user.
+          docker volume create smoke-data >/dev/null
+          docker run --rm --read-only -v smoke-data:/data -e DOOT_DB=/data/doot.db doot:ci caller list
+
+          # 2. The whole service starts with the same hardening the compose file uses.
+          mkdir -p smoke/notes
+          printf 'topics:\n  - name: smoke\n    description: Smoke test\n    folder: /notes\n    mode: auto\n' > smoke/topics.yaml
+          echo "hello" > smoke/notes/a.md
+          docker run -d --name doot-smoke --read-only --tmpfs /tmp --cap-drop ALL \
+            --security-opt no-new-privileges:true -p 8080:8080 \
+            -v smoke-data:/data -v "$PWD/smoke/topics.yaml:/config/topics.yaml:ro" -v "$PWD/smoke/notes:/notes:ro" \
+            -e DOOT_ADDR=0.0.0.0:8080 -e DOOT_OWNER_ADDR=0.0.0.0:8081 -e DOOT_PUBLIC_URL=https://doot.example \
+            -e DOOT_TOPICS=/config/topics.yaml -e DOOT_DB=/data/doot.db -e DOOT_OWNER_NAME=CI \
+            -e DOOT_OWNER_TOKEN=ci-token-ci-token-ci-token-ci-token-12 -e ANTHROPIC_API_KEY=ci-not-a-real-key \
+            doot:ci
+
+          # 3. Docker's own health check (doot healthcheck) must pass.
+          status=starting
+          for _ in $(seq 1 45); do
+            status="$(docker inspect --format '{{.State.Health.Status}}' doot-smoke)"
+            [ "$status" = healthy ] && break
+            sleep 2
+          done
+          if [ "$status" != healthy ]; then docker logs doot-smoke; echo "health: $status"; exit 1; fi
+
+          # 4. From outside: the public card lists no topics, and /invoke refuses without a token.
+          curl -fsS http://127.0.0.1:8080/.well-known/agent-card.json \
+            | python3 -c 'import json,sys; c=json.load(sys.stdin); assert c["skills"] == [], c["skills"]; print("card ok")'
+          code="$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8080/invoke)"
+          [ "$code" = 401 ] || { echo "expected 401 without a token, got $code"; exit 1; }
+          echo "image checks passed"
+          docker rm -f doot-smoke >/dev/null
+
+      # From here on: publish, but never for pull requests.
+      - name: Log in to GHCR
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Image name and tags
+        id: meta
+        if: github.event_name != 'pull_request'
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=sha,format=short
+            type=semver,pattern={{version}}
+
+      - name: Publish (amd64 and arm64)
+        if: github.event_name != 'pull_request'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha

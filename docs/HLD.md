@@ -152,7 +152,7 @@ Doot runs as a single process (one container) with:
 - a persistent volume for the SQLite file, and the notes folder mounted read-only,
 - secrets (model key, owner token, webhook URL) injected by the platform.
 
-Run exactly one instance: tasks, the approval queue and rate limits are in memory, and SQLite is a single file. Do not scale to zero. Deployment (task 12) is not done yet; `docs/IMPLEMENTATION.md` and the README list the settings.
+Run exactly one instance: tasks, the approval queue and rate limits are in memory, and SQLite is a single file. Do not scale to zero. The deployment files and steps are in `docs/DEPLOY.md` (Docker Compose with a read-only notes sync and Tailscale for https; written but not yet run on a real host).
 
 ## 8. Configuration at a glance
 

@@ -7,6 +7,11 @@ Every change to Doot is recorded here, newest first. The format follows [Keep a 
 ## [Unreleased]
 
 ### Added
+- **GitHub Actions workflow** (`.github/workflows/ci.yml`): formatting, vet, tests with the race detector, the notes-sync test and the compose check on every push and pull request; builds the Docker image and starts it read-only as non-root, waiting for its health check and checking the public card and the 401 on `/invoke`; on `main` and version tags publishes the image to `ghcr.io/garimatanejaa/doot` for amd64 and arm64. Pull requests never publish. Not run yet.
+- **Deployment files** (task 12, not yet run on a real host): a hardened `deploy/Dockerfile` (multi-stage, non-root distroless image), `deploy/docker-compose.yml` running Doot, a read-only notes-sync service and Tailscale (public https address through Funnel for the agent endpoint only; the owner page stays on your tailnet), `deploy/env.example`, `deploy/topics.example.yaml`, `deploy/backup.sh` and `.dockerignore`.
+- `deploy/notes-sync/sync.sh` clones or fetches a git repository read-only with a token passed through a credential helper (never in the URL), mirrors it exactly, and sets each note's modified time to its last commit date so answers show real edit dates. `test-sync.sh` tests it against a temporary repository.
+- `doot healthcheck`: succeeds only if the local service serves its agent card with a 200, with a 3 second limit. The production image has no shell, so Docker's health check uses it.
+- `docs/DEPLOY.md`: choosing a machine, accounts and keys, step-by-step setup, verification, troubleshooting, backup and restore, and security notes.
 - `docs/INTEGRATION.md`: a setup and working guide for two people and their agents. Owner-side steps with checks, the asker-side protocol with real request and response examples, rules for the asking agent, a working-agreement checklist, recipes (after an on-call shift, any project, onboarding) and troubleshooting.
 - `docs/NOTES-GUIDE.md`: how to write notes Doot can answer from (what Doot reads, topic design, writing rules, what must never be shared), templates for project status, decisions, on-call handoffs, incidents, runbooks and FAQs, an after-on-call checklist, and rules for AI agents that write notes.
 - README sections "Topics and notes: what to maintain" and "Working with a colleague's agent".
@@ -18,6 +23,7 @@ Every change to Doot is recorded here, newest first. The format follows [Keep a 
 - `docs/HLD.md` (high-level design), `docs/LLD.md` (low-level design) and this file.
 
 ### Changed
+- The Dockerfile cross-compiles on the build machine (`--platform=$BUILDPLATFORM`), so the arm64 image needs no emulation. The compose file now pulls the published image by default (`DOOT_IMAGE` overrides it; `--build` still builds locally).
 - `topics.example.yaml` now works as it is after copying (both topics point at sample notes in this repository) and explains each field.
 - The answering loop is now one provider-neutral piece (`internal/agent/agent.go`) with thin Anthropic and Gemini backends. All the safety rules (topic pinning, notes tools only, sources from real reads, the no-source fallback, turn limit, deadline) live in the shared loop.
 - Default Gemini model is `gemini-flash-lite-latest`. `gemini-2.5-flash` and `gemini-2.5-flash-lite` are no longer offered to new Google accounts.

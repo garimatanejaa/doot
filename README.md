@@ -25,7 +25,7 @@ Every answer is labeled by the server (from the owner's agent, the source files 
 
 ## Status
 
-Phase 1 backend, tasks 1 to 11 of 13 done (see `docs/TASKS.md`): the notes reader, topic config, A2A server and agent card, caller tokens, policy gate, labeling, owner approval page, notifications and the audit log. Still to do: deployment (12) and a trial with a real colleague (13).
+Phase 1 backend, tasks 1 to 11 of 13 done (see `docs/TASKS.md`): the notes reader, topic config, A2A server and agent card, caller tokens, policy gate, labeling, owner approval page, notifications and the audit log. Deployment files are written but not yet run on a real host (12); a trial with a real colleague is still to do (13).
 
 The tests use fakes. The service has not yet been run against the live model or a real colleague's agent; the optional live check is described below.
 
@@ -111,6 +111,8 @@ go vet ./...
 go test ./... -race
 ```
 
+Every push is checked by GitHub Actions (`.github/workflows/ci.yml`): tests, the Docker image build and a start-up check, and publishing of the image to `ghcr.io/garimatanejaa/doot` from `main`.
+
 An optional check against the real model, skipped unless `DOOT_LIVE_TEST=1` and the provider's key are set (it only reads the sample notes in `testdata/`):
 
 ```
@@ -121,6 +123,7 @@ DOOT_LIVE_TEST=1 DOOT_MODEL_PROVIDER=gemini go test ./internal/agent -run TestLi
 ## Docs
 
 - `CHANGELOG.md`: every change, newest first.
+- `docs/DEPLOY.md`: running Doot on an always-on machine with Docker Compose and Tailscale (files in `deploy/`).
 - `docs/INTEGRATION.md`: setting Doot up between two people and their agents (owner side, asker side, working agreement, after-on-call recipe, troubleshooting).
 - `docs/NOTES-GUIDE.md`: how to write notes the agent can answer from, with templates (status, decisions, on-call handoff, incident, runbook) and rules for agents that write notes.
 - `docs/HLD.md`: high-level design: what Doot is, its parts, the request flow, the security model, data and deployment.

@@ -1,0 +1,106 @@
+# Doot, with notes sync and a public HTTPS address, on any Linux machine with Docker.
+#
+#   doot        the service. No ports are published on the host.
+#   notes-sync  keeps a git repository's notes up to date, read-only.
+#   tailscale   gives a public https address for the agent endpoint (Tailscale Funnel)
+#               and a private https address for the owner page (your tailnet only).
+#
+# Setup and operation: docs/DEPLOY.md. Settings come from deploy/.env (copy env.example).
+name: doot
+
+services:
+  doot:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    # Pulled from the registry the CI workflow publishes to; `docker compose up --build`
+    # builds it on this machine instead. Override with DOOT_IMAGE in deploy/.env.
+    image: ${DOOT_IMAGE:-ghcr.io/garimatanejaa/doot:latest}
+    pull_policy: missing
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      DOOT_ADDR: 0.0.0.0:8080
+      DOOT_OWNER_ADDR: 0.0.0.0:8081
+      DOOT_PUBLIC_URL: ${DOOT_PUBLIC_URL:?set DOOT_PUBLIC_URL in deploy/.env}
+      DOOT_OWNER_URL: ${DOOT_OWNER_URL:-}
+      DOOT_TOPICS: /config/topics.yaml
+      DOOT_DB: /data/doot.db
+      DOOT_OWNER_NAME: ${DOOT_OWNER_NAME:?set DOOT_OWNER_NAME in deploy/.env}
+      DOOT_OWNER_TOKEN: ${DOOT_OWNER_TOKEN:?set DOOT_OWNER_TOKEN in deploy/.env}
+      DOOT_MODEL_PROVIDER: ${DOOT_MODEL_PROVIDER:-anthropic}
+      DOOT_MODEL: ${DOOT_MODEL:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      DOOT_RATE_PER_HOUR: ${DOOT_RATE_PER_HOUR:-30}
+      DOOT_NOTIFY_URL: ${DOOT_NOTIFY_URL:-}
+      DOOT_NOTIFY_FORMAT: ${DOOT_NOTIFY_FORMAT:-text}
+      DOOT_NOTIFY_DETAILS: ${DOOT_NOTIFY_DETAILS:-false}
+    volumes:
+      - doot-data:/data
+      - notes:/notes:ro
+      - ./topics.yaml:/config/topics.yaml:ro
+    depends_on:
+      notes-sync:
+        condition: service_healthy
+    networks: [internal]
+
+  notes-sync:
+    image: alpine/git:2.47.2
+    restart: unless-stopped
+    entrypoint: ["/bin/sh", "/sync.sh"]
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      HOME: /tmp
+      NOTES_REPO: ${NOTES_REPO:?set NOTES_REPO in deploy/.env}
+      NOTES_BRANCH: ${NOTES_BRANCH:-main}
+      NOTES_GIT_TOKEN: ${NOTES_GIT_TOKEN:-}
+      SYNC_INTERVAL: ${SYNC_INTERVAL:-300}
+    volumes:
+      - notes:/notes
+      - ./notes-sync/sync.sh:/sync.sh:ro
+    healthcheck:
+      test: ["CMD", "test", "-d", "/notes/repo/.git"]
+      interval: 5s
+      timeout: 3s
+      retries: 60
+    networks: [internal]
+
+  tailscale:
+    image: tailscale/tailscale:stable
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      TS_AUTHKEY: ${TS_AUTHKEY:-}
+      TS_HOSTNAME: ${TS_HOSTNAME:-doot}
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_USERSPACE: "true"
+      TS_SERVE_CONFIG: /config/serve.json
+    volumes:
+      - ts-state:/var/lib/tailscale
+      - ./tailscale/serve.json:/config/serve.json:ro
+    depends_on:
+      - doot
+    networks: [internal]
+
+volumes:
+  doot-data:
+    name: doot-data
+  notes:
+    name: doot-notes
+  ts-state:
+    name: doot-tailscale
+
+networks:
+  internal: {}
