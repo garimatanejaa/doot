@@ -123,6 +123,7 @@ DOOT_LIVE_TEST=1 DOOT_MODEL_PROVIDER=gemini go test ./internal/agent -run TestLi
 ## Docs
 
 - `CHANGELOG.md`: every change, newest first.
+- `docs/DEPLOY-FLY.md`: running Doot on Fly.io (one small machine, a guided `deploy/fly/setup.sh`).
 - `docs/DEPLOY.md`: running Doot on an always-on machine with Docker Compose and Tailscale (files in `deploy/`).
 - `docs/INTEGRATION.md`: setting Doot up between two people and their agents (owner side, asker side, working agreement, after-on-call recipe, troubleshooting).
 - `docs/NOTES-GUIDE.md`: how to write notes the agent can answer from, with templates (status, decisions, on-call handoff, incident, runbook) and rules for agents that write notes.

@@ -14,3 +14,7 @@ topics.yaml
 .DS_Store
 .idea/
 .vscode/
+
+# Fly.io: the filled-in config and your topics (setup.sh writes the first)
+deploy/fly/fly.local.toml
+deploy/fly/topics.yaml
