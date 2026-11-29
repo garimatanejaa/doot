@@ -66,7 +66,7 @@ go run ./cmd/doot audit export --format json     # or csv; also --since DATE, --
 | `DOOT_MODEL_PROVIDER` | `anthropic` (default) or `gemini`. |
 | `ANTHROPIC_API_KEY` | Required when the provider is `anthropic`. |
 | `GEMINI_API_KEY` | Required when the provider is `gemini`. |
-| `DOOT_MODEL` | Optional model name. Defaults: `claude-sonnet-5-5`, `gemini-2.5-flash`. |
+| `DOOT_MODEL` | Optional model name. Defaults: `claude-sonnet-5-5`, `gemini-flash-lite-latest`. |
 | `DOOT_OWNER_NAME` | Required. Shown in every label. |
 | `DOOT_OWNER_TOKEN` | Required, at least 32 characters. Owner page password. |
 | `DOOT_TOPICS` | Topics file, default `topics.yaml`. |
@@ -93,6 +93,9 @@ DOOT_LIVE_TEST=1 DOOT_MODEL_PROVIDER=gemini go test ./internal/agent -run TestLi
 
 ## Docs
 
+- `CHANGELOG.md`: every change, newest first.
+- `docs/HLD.md`: high-level design: what Doot is, its parts, the request flow, the security model, data and deployment.
+- `docs/LLD.md`: low-level design: package by package, the audit events, state machines, limits, errors and tests.
 - `docs/IMPLEMENTATION.md`: rules, layout, request flow, and how each part works.
 - `docs/TASKS.md`: Phase 1 task checklist.
 - `topics.example.yaml`: copy to `topics.yaml` and edit to choose what is shareable.
