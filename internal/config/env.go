@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"unicode"
@@ -34,6 +35,14 @@ type Env struct {
 	// OwnerToken is DOOT_OWNER_TOKEN, the password for the owner's page. A secret.
 	OwnerToken string
 
+	// ModelProvider is DOOT_MODEL_PROVIDER: "anthropic" (default) or "gemini".
+	// Model is DOOT_MODEL, an optional model name for that provider.
+	ModelProvider string
+	Model         string
+
+	// GeminiKey is GEMINI_API_KEY, used only when the provider is "gemini". A secret.
+	GeminiKey string
+
 	// AnthropicKey is ANTHROPIC_API_KEY. It is a secret (hard rule 6): it is
 	// redacted if Env is ever printed, and never logged.
 	AnthropicKey string
@@ -45,8 +54,8 @@ func (e Env) String() string {
 	if e.AnthropicKey != "" {
 		key = "[redacted]"
 	}
-	return fmt.Sprintf("Env{TopicsPath:%q DBPath:%q Addr:%q PublicURL:%q OwnerName:%q OwnerAddr:%q RatePerHour:%d OwnerToken:%s NotifyURL:%s AnthropicKey:%s}",
-		e.TopicsPath, e.DBPath, e.Addr, e.PublicURL, e.OwnerName, e.OwnerAddr, e.RatePerHour, redact(e.OwnerToken), redact(e.NotifyURL), key)
+	return fmt.Sprintf("Env{TopicsPath:%q DBPath:%q Addr:%q PublicURL:%q OwnerName:%q OwnerAddr:%q RatePerHour:%d OwnerToken:%s NotifyURL:%s Provider:%s Model:%q GeminiKey:%s AnthropicKey:%s}",
+		e.TopicsPath, e.DBPath, e.Addr, e.PublicURL, e.OwnerName, e.OwnerAddr, e.RatePerHour, redact(e.OwnerToken), redact(e.NotifyURL), e.ModelProvider, e.Model, redact(e.GeminiKey), key)
 }
 
 func redact(s string) string {
@@ -59,13 +68,28 @@ func redact(s string) string {
 // MinOwnerTokenLen is the shortest DOOT_OWNER_TOKEN accepted.
 const MinOwnerTokenLen = 32
 
+// ModelKey returns the API key for the chosen model provider.
+func (e Env) ModelKey() string {
+	if e.ModelProvider == "gemini" {
+		return e.GeminiKey
+	}
+	return e.AnthropicKey
+}
+
 // GoString makes %#v redact too.
 func (e Env) GoString() string { return e.String() }
 
 // RequireServe checks what the running service needs beyond the caller CLI.
 func (e Env) RequireServe() error {
-	if e.AnthropicKey == "" {
-		return errors.New("config: ANTHROPIC_API_KEY is not set; the agent needs it to answer questions")
+	switch e.ModelProvider {
+	case "gemini":
+		if e.GeminiKey == "" {
+			return errors.New("config: GEMINI_API_KEY is not set; DOOT_MODEL_PROVIDER=gemini needs it to answer questions")
+		}
+	default:
+		if e.AnthropicKey == "" {
+			return errors.New("config: ANTHROPIC_API_KEY is not set; the agent needs it to answer questions")
+		}
 	}
 	if e.OwnerName == "" {
 		return errors.New("config: DOOT_OWNER_NAME is not set; every answer is labeled with the owner's name")
@@ -75,6 +99,8 @@ func (e Env) RequireServe() error {
 	}
 	return nil
 }
+
+var modelRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$`)
 
 // DefaultRatePerHour is how many new questions one caller may ask per hour.
 const DefaultRatePerHour = 30
@@ -116,12 +142,26 @@ func LoadEnv(getenv func(string) string) (Env, error) {
 		PublicURL:  getenv("DOOT_PUBLIC_URL"),
 
 		AnthropicKey: getenv("ANTHROPIC_API_KEY"),
+		GeminiKey:    getenv("GEMINI_API_KEY"),
 		OwnerName:    strings.TrimSpace(getenv("DOOT_OWNER_NAME")),
 		OwnerToken:   getenv("DOOT_OWNER_TOKEN"),
 		OwnerAddr:    getenv("DOOT_OWNER_ADDR"),
 	}
 	if env.OwnerName != "" && !ValidOwnerName(env.OwnerName) {
 		return Env{}, errors.New("config: DOOT_OWNER_NAME must be 1 to 64 characters on one line, with no control characters")
+	}
+	switch env.ModelProvider = getenv("DOOT_MODEL_PROVIDER"); env.ModelProvider {
+	case "":
+		env.ModelProvider = "anthropic"
+	case "anthropic", "gemini":
+	default:
+		return Env{}, errors.New("config: DOOT_MODEL_PROVIDER must be anthropic or gemini")
+	}
+	if m := getenv("DOOT_MODEL"); m != "" {
+		if !modelRE.MatchString(m) {
+			return Env{}, errors.New("config: DOOT_MODEL must be a model name: letters, digits, dots, dashes and underscores, up to 100 characters")
+		}
+		env.Model = m
 	}
 	if err := env.loadNotify(getenv); err != nil {
 		return Env{}, err

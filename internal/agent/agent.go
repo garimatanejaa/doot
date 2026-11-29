@@ -16,8 +16,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/anthropics/anthropic-sdk-go"
-	"github.com/anthropics/anthropic-sdk-go/option"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"doot/internal/notes"
@@ -64,29 +62,40 @@ Rules:
 - Never state or imply a commitment as final. Dates, budgets, approvals and promises you find are drafts for the owner to confirm, so describe them as such.
 - Be brief. Name the note files you relied on.`
 
+// Model providers.
+const (
+	ProviderAnthropic = "anthropic"
+	ProviderGemini    = "gemini"
+)
+
+// DefaultGeminiModel is used when Options.Model is empty and the provider is Gemini.
+const DefaultGeminiModel = "gemini-2.5-flash"
+
 // Options configures an Agent.
 type Options struct {
+	Provider   string            // "anthropic" (default) or "gemini"
 	Topics     map[string]string // topic -> notes folder
-	APIKey     string            // from the environment; required
+	APIKey     string            // the chosen provider's key, from the environment; required
 	BaseURL    string            // optional, for tests
-	Model      string            // default claude-sonnet-5-5
+	Model      string            // default claude-sonnet-5-5, or DefaultGeminiModel for Gemini
 	MaxTurns   int               // model calls per answer, default 8
-	MaxTokens  int64             // per model call, default 1024
+	MaxTokens  int64             // per model call; default 1024 (Anthropic) or 4096 (Gemini, whose thinking counts)
 	MaxRetries int               // API retries on transient errors; 0 means none
 	Timeout    time.Duration     // total time for one Answer, default DefaultTimeout
 }
 
-// Agent answers questions from notes. It implements Answerer.
+// Agent answers questions from notes. It implements Answerer. All the safety
+// logic (topic pinning, notes tools only, sources from real reads, the
+// no-source fallback) lives here, shared by every model provider.
 type Agent struct {
-	topics    map[string]string
-	client    anthropic.Client
-	model     anthropic.Model
-	maxTurns  int
-	maxTokens int64
-	timeout   time.Duration
+	topics   map[string]string
+	backend  backend
+	maxTurns int
+	timeout  time.Duration
 }
 
-// New returns an Agent. It fails closed: no API key or no topics is an error.
+// New returns an Agent. It fails closed: no API key, no topics or an unknown
+// provider is an error.
 func New(o Options) (*Agent, error) {
 	if o.APIKey == "" {
 		return nil, errors.New("agent: an API key is required")
@@ -98,31 +107,74 @@ func New(o Options) (*Agent, error) {
 	for k, v := range o.Topics {
 		topics[k] = v
 	}
-	opts := []option.RequestOption{option.WithAPIKey(o.APIKey), option.WithMaxRetries(o.MaxRetries)}
-	if o.BaseURL != "" {
-		opts = append(opts, option.WithBaseURL(o.BaseURL))
-	}
-	a := &Agent{
-		topics:    topics,
-		client:    anthropic.NewClient(opts...),
-		model:     anthropic.Model(o.Model),
-		maxTurns:  o.MaxTurns,
-		maxTokens: o.MaxTokens,
-		timeout:   o.Timeout,
-	}
-	if a.model == "" {
-		a.model = anthropic.ModelClaudeSonnet5_5
-	}
+	a := &Agent{topics: topics, maxTurns: o.MaxTurns, timeout: o.Timeout}
 	if a.maxTurns <= 0 {
 		a.maxTurns = defaultMaxTurns
-	}
-	if a.maxTokens <= 0 {
-		a.maxTokens = defaultMaxTokens
 	}
 	if a.timeout <= 0 {
 		a.timeout = DefaultTimeout
 	}
+	switch o.Provider {
+	case "", ProviderAnthropic:
+		a.backend = newAnthropicBackend(o)
+	case ProviderGemini:
+		b, err := newGeminiBackend(o)
+		if err != nil {
+			return nil, err
+		}
+		a.backend = b
+	default:
+		return nil, errors.New("agent: unknown model provider")
+	}
 	return a, nil
+}
+
+// backend is one model provider's side of the tool loop. Everything a provider
+// returns is untrusted text; the loop around it decides what actually runs.
+type backend interface {
+	start(question string, tools []toolDef) conversation
+}
+
+// conversation is one answer's exchange with the model.
+type conversation interface {
+	// next sends the results of the previous tool calls (none on the first call)
+	// and returns the model's next turn.
+	next(ctx context.Context, results []toolResult) (turn, error)
+}
+
+// toolDef describes a tool in provider-neutral form (a JSON-schema object).
+type toolDef struct {
+	Name, Description string
+	Properties        any
+	Required          []string
+}
+
+type toolCall struct {
+	ID, Name string
+	Input    json.RawMessage
+}
+
+type toolResult struct {
+	Call    toolCall
+	Text    string
+	IsError bool
+}
+
+// turn is what the model said: some text, and any tools it wants run.
+type turn struct {
+	Text  string
+	Calls []toolCall
+}
+
+// modelError is a failed model request, reduced to a status code. It carries no
+// provider error text, which can repeat URLs, keys or the question.
+type modelError struct{ status int }
+
+func (e *modelError) Error() string {
+	if e.status == 0 {
+		return "agent: model request failed"
+	}
+	return fmt.Sprintf("agent: model request failed (status %d)", e.status)
 }
 
 // recorder remembers which notes were successfully read.
@@ -172,41 +224,27 @@ func (a *Agent) Answer(ctx context.Context, topic, question string) (Answer, err
 	}
 	defer closeSession()
 
-	tools, allowed, err := toolParams(ctx, session)
+	tools, allowed, err := toolDefs(ctx, session)
 	if err != nil {
 		return Answer{}, err
 	}
 
-	messages := []anthropic.MessageParam{anthropic.NewUserMessage(anthropic.NewTextBlock(
-		"Answer the question inside <question>, using only the notes tools.\n<question>\n" +
-			strings.ReplaceAll(question, "<", "&lt;") + "\n</question>"))}
+	conv := a.backend.start(
+		"Answer the question inside <question>, using only the notes tools.\n<question>\n"+
+			strings.ReplaceAll(question, "<", "&lt;")+"\n</question>", tools)
 
-	for turn := 0; turn < a.maxTurns; turn++ {
-		msg, err := a.client.Messages.New(ctx, anthropic.MessageNewParams{
-			Model:     a.model,
-			MaxTokens: a.maxTokens,
-			System:    []anthropic.TextBlockParam{{Text: systemPrompt}},
-			Messages:  messages,
-			Tools:     tools,
-		})
+	var results []toolResult
+	for n := 0; n < a.maxTurns; n++ {
+		t, err := conv.next(ctx, results)
 		if err != nil {
 			return Answer{}, sanitize(ctx, err)
 		}
-		messages = append(messages, msg.ToParam())
-
-		var results []anthropic.ContentBlockParamUnion
-		var text strings.Builder
-		for _, block := range msg.Content {
-			switch b := block.AsAny().(type) {
-			case anthropic.TextBlock:
-				text.WriteString(b.Text)
-			case anthropic.ToolUseBlock:
-				out, isErr := runTool(ctx, session, allowed, topic, b)
-				results = append(results, anthropic.NewToolResultBlock(b.ID, out, isErr))
+		if len(t.Calls) > 0 {
+			results = results[:0]
+			for _, c := range t.Calls {
+				out, isErr := runTool(ctx, session, allowed, topic, c)
+				results = append(results, toolResult{Call: c, Text: out, IsError: isErr})
 			}
-		}
-		if len(results) > 0 {
-			messages = append(messages, anthropic.NewUserMessage(results...))
 			continue
 		}
 
@@ -214,7 +252,7 @@ func (a *Agent) Answer(ctx context.Context, topic, question string) (Answer, err
 		if len(sources) == 0 {
 			return Answer{Text: NotFoundText}, nil
 		}
-		return Answer{Text: strings.TrimSpace(text.String()), Sources: sources}, nil
+		return Answer{Text: strings.TrimSpace(t.Text), Sources: sources}, nil
 	}
 	return Answer{}, errors.New("agent: the model did not finish within the turn limit")
 }
@@ -234,14 +272,13 @@ func connect(ctx context.Context, r notes.Reader) (*mcp.ClientSession, func(), e
 	return cs, func() { _ = cs.Close(); _ = ss.Close() }, nil
 }
 
-// toolParams turns the notes server's tools into Claude tool definitions and
-// returns the set of names the model may call.
-func toolParams(ctx context.Context, cs *mcp.ClientSession) ([]anthropic.ToolUnionParam, map[string]bool, error) {
+// toolDefs lists the notes server's tools and the set of names the model may call.
+func toolDefs(ctx context.Context, cs *mcp.ClientSession) ([]toolDef, map[string]bool, error) {
 	lt, err := cs.ListTools(ctx, nil)
 	if err != nil {
 		return nil, nil, fmt.Errorf("agent: list tools: %w", err)
 	}
-	var tools []anthropic.ToolUnionParam
+	var tools []toolDef
 	allowed := map[string]bool{}
 	for _, t := range lt.Tools {
 		raw, err := json.Marshal(t.InputSchema)
@@ -255,11 +292,7 @@ func toolParams(ctx context.Context, cs *mcp.ClientSession) ([]anthropic.ToolUni
 		if err := json.Unmarshal(raw, &schema); err != nil {
 			return nil, nil, fmt.Errorf("agent: tool schema: %w", err)
 		}
-		tools = append(tools, anthropic.ToolUnionParam{OfTool: &anthropic.ToolParam{
-			Name:        t.Name,
-			Description: anthropic.String(t.Description),
-			InputSchema: anthropic.ToolInputSchemaParam{Properties: schema.Properties, Required: schema.Required},
-		}})
+		tools = append(tools, toolDef{Name: t.Name, Description: t.Description, Properties: schema.Properties, Required: schema.Required})
 		allowed[t.Name] = true
 	}
 	return tools, allowed, nil
@@ -268,13 +301,13 @@ func toolParams(ctx context.Context, cs *mcp.ClientSession) ([]anthropic.ToolUni
 // runTool executes one model tool call through the notes session. Only the
 // notes tools exist, and a model-supplied topic that is not the pinned one is
 // refused. The result text goes back to the model as data.
-func runTool(ctx context.Context, cs *mcp.ClientSession, allowed map[string]bool, topic string, b anthropic.ToolUseBlock) (string, bool) {
-	if !allowed[b.Name] {
+func runTool(ctx context.Context, cs *mcp.ClientSession, allowed map[string]bool, topic string, c toolCall) (string, bool) {
+	if !allowed[c.Name] {
 		return "unknown tool", true
 	}
 	args := map[string]any{}
-	if len(b.Input) > 0 {
-		if err := json.Unmarshal(b.Input, &args); err != nil {
+	if len(c.Input) > 0 {
+		if err := json.Unmarshal(c.Input, &args); err != nil || args == nil {
 			return "invalid tool input", true
 		}
 	}
@@ -283,27 +316,27 @@ func runTool(ctx context.Context, cs *mcp.ClientSession, allowed map[string]bool
 	}
 	args["topic"] = topic
 
-	res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: b.Name, Arguments: args})
+	res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: c.Name, Arguments: args})
 	if err != nil {
 		return "tool call failed", true
 	}
 	var sb strings.Builder
-	for _, c := range res.Content {
-		if tc, ok := c.(*mcp.TextContent); ok {
+	for _, content := range res.Content {
+		if tc, ok := content.(*mcp.TextContent); ok {
 			sb.WriteString(tc.Text)
 		}
 	}
 	return sb.String(), res.IsError
 }
 
-// sanitize reduces an API error to a message safe to show: no key, no question.
+// sanitize reduces a model error to a message safe to show: no key, no question.
 func sanitize(ctx context.Context, err error) error {
 	if cerr := ctx.Err(); cerr != nil {
 		return cerr
 	}
-	var apiErr *anthropic.Error
-	if errors.As(err, &apiErr) {
-		return fmt.Errorf("agent: model request failed (status %d)", apiErr.StatusCode)
+	var me *modelError
+	if errors.As(err, &me) {
+		return me
 	}
-	return errors.New("agent: model request failed")
+	return &modelError{}
 }

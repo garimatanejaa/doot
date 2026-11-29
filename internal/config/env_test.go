@@ -267,3 +267,86 @@ func TestNotifyURLIsRedacted(t *testing.T) {
 		}
 	}
 }
+
+func TestModelProviderSettings(t *testing.T) {
+	def, err := config.LoadEnv(getenv(nil))
+	if err != nil || def.ModelProvider != "anthropic" || def.Model != "" {
+		t.Fatalf("defaults = %+v, %v", def, err)
+	}
+	env, err := config.LoadEnv(getenv(map[string]string{
+		"DOOT_MODEL_PROVIDER": "gemini", "GEMINI_API_KEY": "g-key", "DOOT_MODEL": "gemini-2.5-flash",
+	}))
+	if err != nil || env.ModelProvider != "gemini" || env.GeminiKey != "g-key" || env.Model != "gemini-2.5-flash" {
+		t.Fatalf("env = %+v, %v", env, err)
+	}
+	for _, bad := range []string{"openai", "Gemini", "gemini,anthropic", "x y"} {
+		_, err := config.LoadEnv(getenv(map[string]string{"DOOT_MODEL_PROVIDER": bad}))
+		if err == nil || !strings.Contains(err.Error(), "DOOT_MODEL_PROVIDER") {
+			t.Errorf("provider %q: err = %v", bad, err)
+		}
+	}
+	for _, bad := range []string{"gem ini", "m\nx", "../x", strings.Repeat("a", 101), "m;rm"} {
+		_, err := config.LoadEnv(getenv(map[string]string{"DOOT_MODEL": bad}))
+		if err == nil || !strings.Contains(err.Error(), "DOOT_MODEL") {
+			t.Errorf("model %q: err = %v", bad, err)
+		}
+	}
+}
+
+// Only the chosen provider's key is needed, and the error names the right variable.
+func TestRequireServeNeedsTheChosenProvidersKey(t *testing.T) {
+	base := map[string]string{"DOOT_OWNER_NAME": "Alice", "DOOT_OWNER_TOKEN": strings.Repeat("t", 40)}
+	with := func(extra map[string]string) config.Env {
+		m := map[string]string{}
+		for k, v := range base {
+			m[k] = v
+		}
+		for k, v := range extra {
+			m[k] = v
+		}
+		env, err := config.LoadEnv(getenv(m))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return env
+	}
+
+	if err := with(nil).RequireServe(); err == nil || !strings.Contains(err.Error(), "ANTHROPIC_API_KEY") {
+		t.Errorf("anthropic without key: %v", err)
+	}
+	if err := with(map[string]string{"GEMINI_API_KEY": "g"}).RequireServe(); err == nil || !strings.Contains(err.Error(), "ANTHROPIC_API_KEY") {
+		t.Errorf("a Gemini key must not satisfy the Anthropic provider: %v", err)
+	}
+	if err := with(map[string]string{"ANTHROPIC_API_KEY": "a"}).RequireServe(); err != nil {
+		t.Errorf("anthropic with key: %v", err)
+	}
+	gem := map[string]string{"DOOT_MODEL_PROVIDER": "gemini"}
+	if err := with(gem).RequireServe(); err == nil || !strings.Contains(err.Error(), "GEMINI_API_KEY") {
+		t.Errorf("gemini without key: %v", err)
+	}
+	gem["ANTHROPIC_API_KEY"] = "a"
+	if err := with(gem).RequireServe(); err == nil || !strings.Contains(err.Error(), "GEMINI_API_KEY") {
+		t.Errorf("an Anthropic key must not satisfy the Gemini provider: %v", err)
+	}
+	gem["GEMINI_API_KEY"] = "g"
+	env := with(gem)
+	if err := env.RequireServe(); err != nil {
+		t.Errorf("gemini with key: %v", err)
+	}
+	if env.ModelKey() != "g" {
+		t.Errorf("ModelKey = %q", env.ModelKey())
+	}
+	if with(map[string]string{"ANTHROPIC_API_KEY": "a"}).ModelKey() != "a" {
+		t.Error("ModelKey for anthropic")
+	}
+}
+
+func TestGeminiKeyIsRedacted(t *testing.T) {
+	const key = "AIza-SECRET-GEMINI-0123456789"
+	env, _ := config.LoadEnv(getenv(map[string]string{"GEMINI_API_KEY": key}))
+	for _, f := range []string{"%v", "%+v", "%#v", "%s"} {
+		if out := fmt.Sprintf(f, env); strings.Contains(out, key) {
+			t.Fatalf("format %s leaks the Gemini key", f)
+		}
+	}
+}

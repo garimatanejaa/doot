@@ -460,3 +460,109 @@ func eventNames(m map[string]any) string {
 	}
 	return strings.Join(names, ",")
 }
+
+// fakeGeminiModel plays the Gemini API: first turn reads a.md, second turn answers.
+func fakeGeminiModel(t *testing.T, calls *atomic.Int32, keySeen chan<- string) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := calls.Add(1)
+		select {
+		case keySeen <- r.Header.Get("X-Goog-Api-Key"):
+		default:
+		}
+		part := map[string]any{"functionCall": map[string]any{"name": "read_note",
+			"args": map[string]any{"topic": "status", "path": "a.md"}}}
+		if n > 1 {
+			part = map[string]any{"text": "The project is on track."}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"candidates": []map[string]any{{"content": map[string]any{"role": "model", "parts": []map[string]any{part}},
+				"finishReason": "STOP", "index": 0}},
+		})
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+// The same chain through run(), with Gemini as the model.
+func TestRunAnswersWithGemini(t *testing.T) {
+	var modelCalls atomic.Int32
+	keySeen := make(chan string, 4)
+	model := fakeGeminiModel(t, &modelCalls, keySeen)
+	t.Setenv("GOOGLE_GEMINI_BASE_URL", model.URL)
+
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "status"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "status", "a.md"), []byte("on track"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	topics := filepath.Join(dir, "topics.yaml")
+	if err := os.WriteFile(topics, []byte("topics:\n  - name: status\n    description: Status\n    folder: status\n    mode: auto\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ln := listen(t)
+	env := envFor(ln, topics)
+	env.ModelProvider, env.GeminiKey, env.AnthropicKey = "gemini", "gemini-test-key", ""
+
+	db, err := store.Open(context.Background(), env.DBPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, _ := store.NewToken()
+	if _, err := db.AddCaller(context.Background(), "Bob", []string{"status"}, store.HashToken(token)); err != nil {
+		t.Fatal(err)
+	}
+	_ = db.Close()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- run(ctx, env, ln) }()
+	defer func() {
+		cancel()
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			t.Error("run did not stop")
+		}
+	}()
+
+	base := "http://" + ln.Addr().String()
+	var card *a2a.AgentCard
+	for i := 0; i < 50; i++ {
+		card, err = agentcard.DefaultResolver.Resolve(context.Background(), base)
+		if err == nil {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	cl, err := a2aclient.NewFromCard(context.Background(), card, a2aclient.WithJSONRPCTransport(
+		&http.Client{Transport: bearerRT{token: token, base: http.DefaultTransport}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	msg := a2a.NewMessage(a2a.MessageRoleUser, a2a.NewTextPart("How is the project?"))
+	msg.Metadata = map[string]any{"skill": "status"}
+	res, err := cl.SendMessage(context.Background(), &a2a.SendMessageRequest{Message: msg})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task, ok := res.(*a2a.Task)
+	if !ok || task.Status.State != a2a.TaskStateCompleted {
+		t.Fatalf("result = %#v", res)
+	}
+	b, _ := json.Marshal(task)
+	for _, want := range []string{"on track", "a.md", "DOOT ANSWER LABEL", "Not verified by Alice"} {
+		if !strings.Contains(string(b), want) {
+			t.Errorf("answer lacks %q: %s", want, b)
+		}
+	}
+	if got := <-keySeen; got != "gemini-test-key" {
+		t.Errorf("the Gemini key was not sent to the Gemini API: %q", got)
+	}
+}

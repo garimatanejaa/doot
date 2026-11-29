@@ -48,11 +48,12 @@ func envFor(ln net.Listener, topics string) config.Env {
 		PublicURL:  "http://" + ln.Addr().String(),
 		DBPath:     filepath.Join(filepath.Dir(topics), "doot.db"),
 
-		AnthropicKey: "test-key-not-real",
-		OwnerName:    "Alice",
-		RatePerHour:  100,
-		OwnerToken:   "owner-token-0123456789abcdefghijklmnopqrstuv",
-		OwnerAddr:    "127.0.0.1:0",
+		AnthropicKey:  "test-key-not-real",
+		ModelProvider: "anthropic",
+		OwnerName:     "Alice",
+		RatePerHour:   100,
+		OwnerToken:    "owner-token-0123456789abcdefghijklmnopqrstuv",
+		OwnerAddr:     "127.0.0.1:0",
 	}
 }
 
@@ -226,5 +227,27 @@ func TestWarnsWhenAskTopicsHaveNoNotifier(t *testing.T) {
 	}
 	if askWithoutNotifier(ask, true) || askWithoutNotifier(auto, false) || askWithoutNotifier(nil, false) {
 		t.Error("warned when it should not")
+	}
+}
+
+func TestRunFailsFastWithoutTheGeminiKey(t *testing.T) {
+	ln := listen(t)
+	env := envFor(ln, writeTopics(t, goodTopics))
+	env.ModelProvider, env.GeminiKey = "gemini", ""
+	err := run(context.Background(), env, ln)
+	if err == nil || !strings.Contains(err.Error(), "GEMINI_API_KEY") {
+		t.Fatalf("err = %v, want a message naming GEMINI_API_KEY", err)
+	}
+}
+
+// Google's free tier may use submitted content to improve its products, so Gemini
+// always starts with a visible warning; Anthropic does not.
+func TestProviderWarning(t *testing.T) {
+	w := providerWarning("gemini")
+	if w == "" || !strings.Contains(strings.ToLower(w), "free") || !strings.Contains(strings.ToLower(w), "sensitive") {
+		t.Fatalf("gemini warning = %q", w)
+	}
+	if providerWarning("anthropic") != "" {
+		t.Fatal("anthropic should not warn")
 	}
 }

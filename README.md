@@ -33,13 +33,22 @@ The tests use fakes. The service has not yet been run against the live model or 
 
 ```
 cp topics.example.yaml topics.yaml      # choose what is shareable
-export ANTHROPIC_API_KEY=...            # the model key
+export ANTHROPIC_API_KEY=...            # the model key (or use Gemini, see below)
 export DOOT_OWNER_NAME="Your Name"      # shown in every answer label
 export DOOT_OWNER_TOKEN="$(openssl rand -base64 32)"   # password for the owner page
 go run ./cmd/doot
 ```
 
 The A2A endpoint listens on `127.0.0.1:8080` and the owner page on `127.0.0.1:8081`. The owner page uses HTTP Basic auth (user `owner`) and is never on the public listener.
+
+### Using Gemini
+
+```
+export DOOT_MODEL_PROVIDER=gemini
+export GEMINI_API_KEY=...               # a free key from Google AI Studio works for trying it out
+```
+
+**Privacy:** on Google's free tier, what you send (the questions and the notes the model reads) may be used to improve Google products and reviewed by people, and Google advises against sending sensitive or personal information. Use Gemini's free tier only with sample or non-sensitive notes. For real notes use a paid key or the Anthropic API. Doot logs a warning at startup when Gemini is selected. Free-tier rate limits are low and vary by model.
 
 ### Callers and the audit log
 
@@ -54,7 +63,10 @@ go run ./cmd/doot audit export --format json     # or csv; also --since DATE, --
 
 | Variable | Meaning |
 | --- | --- |
-| `ANTHROPIC_API_KEY` | Required. The model key. |
+| `DOOT_MODEL_PROVIDER` | `anthropic` (default) or `gemini`. |
+| `ANTHROPIC_API_KEY` | Required when the provider is `anthropic`. |
+| `GEMINI_API_KEY` | Required when the provider is `gemini`. |
+| `DOOT_MODEL` | Optional model name. Defaults: `claude-sonnet-5-5`, `gemini-2.5-flash`. |
 | `DOOT_OWNER_NAME` | Required. Shown in every label. |
 | `DOOT_OWNER_TOKEN` | Required, at least 32 characters. Owner page password. |
 | `DOOT_TOPICS` | Topics file, default `topics.yaml`. |
@@ -72,10 +84,11 @@ go vet ./...
 go test ./... -race
 ```
 
-An optional check against the real model, skipped unless both variables are set:
+An optional check against the real model, skipped unless `DOOT_LIVE_TEST=1` and the provider's key are set (it only reads the sample notes in `testdata/`):
 
 ```
 DOOT_LIVE_TEST=1 go test ./internal/agent -run TestLiveSmoke -v -count=1
+DOOT_LIVE_TEST=1 DOOT_MODEL_PROVIDER=gemini go test ./internal/agent -run TestLiveSmoke -v -count=1
 ```
 
 ## Docs
