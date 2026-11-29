@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -69,7 +70,10 @@ const (
 )
 
 // DefaultGeminiModel is used when Options.Model is empty and the provider is Gemini.
-const DefaultGeminiModel = "gemini-2.5-flash"
+// It is a "-latest" alias of the cheap flash-lite model: gemini-2.5-flash and
+// gemini-2.5-flash-lite are no longer offered to new accounts, and an alias keeps
+// working as models are retired. Set DOOT_MODEL to pin a specific model.
+const DefaultGeminiModel = "gemini-flash-lite-latest"
 
 // Options configures an Agent.
 type Options struct {
@@ -168,13 +172,31 @@ type turn struct {
 
 // modelError is a failed model request, reduced to a status code. It carries no
 // provider error text, which can repeat URLs, keys or the question.
-type modelError struct{ status int }
+type modelError struct {
+	status int
+	reason string // the provider's short status label, only if it is a plain label
+}
 
 func (e *modelError) Error() string {
-	if e.status == 0 {
+	switch {
+	case e.status == 0:
 		return "agent: model request failed"
+	case e.reason != "":
+		return fmt.Sprintf("agent: model request failed (status %d %s)", e.status, e.reason)
 	}
 	return fmt.Sprintf("agent: model request failed (status %d)", e.status)
+}
+
+var reasonRE = regexp.MustCompile(`^[A-Z][A-Z_]{1,39}$`)
+
+// plainReason keeps a provider status label such as RESOURCE_EXHAUSTED or NOT_FOUND,
+// which tells a quota problem from a missing model. Anything else is dropped,
+// because free text can carry a URL, a key or part of the question.
+func plainReason(s string) string {
+	if reasonRE.MatchString(s) {
+		return s
+	}
+	return ""
 }
 
 // recorder remembers which notes were successfully read.
@@ -292,7 +314,23 @@ func toolDefs(ctx context.Context, cs *mcp.ClientSession) ([]toolDef, map[string
 		if err := json.Unmarshal(raw, &schema); err != nil {
 			return nil, nil, fmt.Errorf("agent: tool schema: %w", err)
 		}
-		tools = append(tools, toolDef{Name: t.Name, Description: t.Description, Properties: schema.Properties, Required: schema.Required})
+		// The server pins the topic (runTool fills it in), so the model is never shown
+		// a topic argument: it could only guess a name it cannot know.
+		props := map[string]any{}
+		if m, ok := schema.Properties.(map[string]any); ok {
+			for k, v := range m {
+				if k != "topic" {
+					props[k] = v
+				}
+			}
+		}
+		var required []string
+		for _, r := range schema.Required {
+			if r != "topic" {
+				required = append(required, r)
+			}
+		}
+		tools = append(tools, toolDef{Name: t.Name, Description: t.Description, Properties: props, Required: required})
 		allowed[t.Name] = true
 	}
 	return tools, allowed, nil

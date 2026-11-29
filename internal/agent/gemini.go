@@ -14,6 +14,8 @@ import (
 // tokens count against the output limit and a small limit can cut the answer off.
 const defaultGeminiMaxTokens = 4096
 
+const geminiAPIVersion = "v1beta"
+
 type geminiBackend struct {
 	client    *genai.Client
 	model     string
@@ -26,7 +28,10 @@ func newGeminiBackend(o Options) (*geminiBackend, error) {
 		APIKey:  o.APIKey,
 		Backend: genai.BackendGeminiAPI,
 		HTTPOptions: genai.HTTPOptions{
-			BaseURL:      o.BaseURL, // empty means the SDK default (or GOOGLE_GEMINI_BASE_URL)
+			BaseURL: o.BaseURL, // empty means the SDK default (or GOOGLE_GEMINI_BASE_URL)
+			// The SDK defaults to API version v1, where "-latest" aliases and many
+			// current models do not exist (404). v1beta has them.
+			APIVersion:   geminiAPIVersion,
 			RetryOptions: &genai.HTTPRetryOptions{Attempts: &attempts},
 		},
 	})
@@ -87,11 +92,11 @@ func (c *geminiConv) next(ctx context.Context, results []toolResult) (turn, erro
 	if err != nil {
 		var apiErr genai.APIError
 		if errors.As(err, &apiErr) {
-			return turn{}, &modelError{status: apiErr.Code}
+			return turn{}, &modelError{status: apiErr.Code, reason: plainReason(apiErr.Status)}
 		}
 		var apiErrPtr *genai.APIError
 		if errors.As(err, &apiErrPtr) && apiErrPtr != nil {
-			return turn{}, &modelError{status: apiErrPtr.Code}
+			return turn{}, &modelError{status: apiErrPtr.Code, reason: plainReason(apiErrPtr.Status)}
 		}
 		return turn{}, err
 	}

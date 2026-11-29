@@ -29,3 +29,4 @@ go run ./cmd/doot
 - Packages import downward only (see the layout table). Nothing imports `cmd/doot`.
 - Before using the A2A or MCP Go SDKs, read their current README and examples; do not guess API names.
 - Write the acceptance-check test first, then the code. Keep changes small, one task at a time.
+- Record every change in `CHANGELOG.md` under `[Unreleased]` in the same change (what is different and why).

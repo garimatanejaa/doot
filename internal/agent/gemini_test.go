@@ -60,7 +60,12 @@ func (f *fakeGemini) handle(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	if s.status != 0 {
 		w.WriteHeader(s.status)
-		fmt.Fprintf(w, `{"error":{"code":%d,"message":"boom","status":"INTERNAL"}}`, s.status)
+		label := s.errStatus
+		if label == "" {
+			label = "INTERNAL"
+		}
+		b, _ := json.Marshal(map[string]any{"error": map[string]any{"code": s.status, "message": "boom", "status": label}})
+		_, _ = w.Write(b)
 		return
 	}
 	var parts []map[string]any
@@ -156,6 +161,11 @@ func TestGeminiAnswerFromNotesWithSources(t *testing.T) {
 	// Tool results go back as function responses, carrying the note text.
 	if !strings.Contains(f.body(2), "functionResponse") || !strings.Contains(f.body(2), noteAlpha) {
 		t.Errorf("function response missing:\n%s", f.body(2))
+	}
+	// Models such as the "-latest" aliases only exist on the v1beta API; the SDK's
+	// own default version (v1) answers 404 for them.
+	if p := f.paths[0]; !strings.HasPrefix(p, "/v1beta/models/") {
+		t.Errorf("path = %q, want the v1beta API", p)
 	}
 	// The default model is in the URL path.
 	if p := f.paths[0]; !strings.Contains(p, agent.DefaultGeminiModel+":generateContent") {
@@ -364,5 +374,127 @@ func TestNewChoosesAndValidatesTheProvider(t *testing.T) {
 	o.Provider, o.APIKey = agent.ProviderGemini, ""
 	if _, err := agent.New(o); err == nil {
 		t.Error("gemini without a key accepted")
+	}
+}
+
+// The provider's short status label helps tell a quota problem from a missing model,
+// but only a plain label is shown: anything else could carry a URL, a key or text.
+func TestGeminiErrorShowsOnlyPlainStatusLabels(t *testing.T) {
+	w := newWorld(t)
+	cases := map[string]bool{
+		"RESOURCE_EXHAUSTED":                 true,
+		"NOT_FOUND":                          true,
+		"see http://x.example/?key=abc":      false,
+		"resource exhausted for key AIza123": false,
+		"":                                   false,
+		strings.Repeat("A", 80):              false,
+	}
+	for label, shown := range cases {
+		f := newGeminiFake(t, step{status: 429, errStatus: label})
+		a := newGeminiAgent(t, w, f, func(o *agent.Options) { o.MaxRetries = 0 })
+		_, err := a.Answer(context.Background(), "status", "q")
+		if err == nil {
+			t.Fatal("expected error")
+		}
+		if shown && !strings.Contains(err.Error(), label) {
+			t.Errorf("label %q missing from %v", label, err)
+		}
+		if !shown && label != "" && strings.Contains(err.Error(), label) {
+			t.Errorf("unsafe label %q shown in %v", label, err)
+		}
+		if !strings.Contains(err.Error(), "429") {
+			t.Errorf("status code missing: %v", err)
+		}
+	}
+}
+
+// declaredParams returns, per tool, the parameter names the model is shown, for
+// either provider's request body.
+func declaredParams(t *testing.T, body string) map[string][]string {
+	t.Helper()
+	var req struct {
+		Tools []struct {
+			FunctionDeclarations []struct {
+				Name   string `json:"name"`
+				Schema struct {
+					Properties map[string]any `json:"properties"`
+					Required   []string       `json:"required"`
+				} `json:"parametersJsonSchema"`
+			} `json:"functionDeclarations"`
+			// Anthropic shape: tools are flat.
+			Name        string `json:"name"`
+			InputSchema struct {
+				Properties map[string]any `json:"properties"`
+				Required   []string       `json:"required"`
+			} `json:"input_schema"`
+		} `json:"tools"`
+	}
+	if err := json.Unmarshal([]byte(body), &req); err != nil {
+		t.Fatalf("bad request body: %v", err)
+	}
+	out := map[string][]string{}
+	for _, tl := range req.Tools {
+		for _, d := range tl.FunctionDeclarations {
+			for k := range d.Schema.Properties {
+				out[d.Name] = append(out[d.Name], k)
+			}
+			out[d.Name] = append(out[d.Name], "required:"+strings.Join(d.Schema.Required, ","))
+		}
+		if tl.Name != "" {
+			for k := range tl.InputSchema.Properties {
+				out[tl.Name] = append(out[tl.Name], k)
+			}
+			out[tl.Name] = append(out[tl.Name], "required:"+strings.Join(tl.InputSchema.Required, ","))
+		}
+	}
+	return out
+}
+
+// The topic is pinned by the server, so the model is never asked for it: a model that
+// has to guess an argument it cannot know would be refused every time.
+func TestModelIsNotAskedForTheTopic(t *testing.T) {
+	w := newWorld(t)
+	check := func(t *testing.T, body string) {
+		params := declaredParams(t, body)
+		if len(params) != 2 {
+			t.Fatalf("tools = %v", params)
+		}
+		for name, ps := range params {
+			for _, p := range ps {
+				if p == "topic" || strings.Contains(p, "topic") {
+					t.Errorf("tool %s still exposes %q to the model", name, p)
+				}
+			}
+		}
+		if got := strings.Join(params["read_note"], " "); !strings.Contains(got, "path") || !strings.Contains(got, "required:path") {
+			t.Errorf("read_note must still require a path: %v", params["read_note"])
+		}
+	}
+	t.Run("gemini", func(t *testing.T) {
+		f := newGeminiFake(t, say("x"))
+		_, _ = newGeminiAgent(t, w, f).Answer(context.Background(), "status", "q")
+		check(t, f.body(0))
+	})
+	t.Run("anthropic", func(t *testing.T) {
+		f := newFake(t, say("x"))
+		_, _ = newAgent(t, w, f).Answer(context.Background(), "status", "q")
+		check(t, f.body(0))
+	})
+}
+
+// A model that does what the schema now says (passes only a path) reads notes fine.
+func TestCallsWithoutATopicWork(t *testing.T) {
+	w := newWorld(t)
+	f := newGeminiFake(t,
+		toolUse("t1", "list_notes", map[string]any{}),
+		toolUse("t2", "read_note", map[string]any{"path": "a.md"}),
+		say("The project is on track."),
+	)
+	got, err := newGeminiAgent(t, w, f).Answer(context.Background(), "status", "q")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Sources) != 1 || got.Sources[0].Path != "a.md" || !strings.Contains(f.body(2), noteAlpha) {
+		t.Fatalf("got %+v", got)
 	}
 }

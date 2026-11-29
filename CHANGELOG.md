@@ -1,0 +1,60 @@
+# Changelog
+
+Every change to Doot is recorded here, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+**How to keep it up to date:** add a line under `[Unreleased]` in the same change that makes it. Use these headings: `Added`, `Changed`, `Fixed`, `Security`, `Removed`, `Docs`. Write for the owner of the service: what is different and why, not which functions moved. When you cut a release, rename `[Unreleased]` to the version and date and start a new empty `[Unreleased]`. Anything that changes a setting, a command, a limit or a rule must also be reflected in `README.md` and the docs.
+
+## [Unreleased]
+
+### Added
+- **Gemini as a second model provider.** `DOOT_MODEL_PROVIDER=gemini` with `GEMINI_API_KEY` (a free key from Google AI Studio works for trying it out). `DOOT_MODEL` optionally picks the model. Anthropic stays the default.
+- Startup warning when Gemini is selected: on Google's free tier, submitted content may be used to improve Google products and reviewed by people, so use it only with sample or non-sensitive notes.
+- The live smoke test (`internal/agent/live_test.go`) now works for either provider.
+- Provider status labels in model errors, such as `status 429 RESOURCE_EXHAUSTED`, shown only when the label is a plain uppercase word. Free text from the provider is still hidden.
+- `docs/HLD.md` (high-level design), `docs/LLD.md` (low-level design) and this file.
+
+### Changed
+- The answering loop is now one provider-neutral piece (`internal/agent/agent.go`) with thin Anthropic and Gemini backends. All the safety rules (topic pinning, notes tools only, sources from real reads, the no-source fallback, turn limit, deadline) live in the shared loop.
+- Default Gemini model is `gemini-flash-lite-latest`. `gemini-2.5-flash` and `gemini-2.5-flash-lite` are no longer offered to new Google accounts.
+- Added the Google Gen AI SDK (`google.golang.org/genai`) to the Stack in `docs/IMPLEMENTATION.md`.
+- README rewritten: About, how it stays safe, status, setup, settings table, Gemini privacy note.
+
+### Fixed
+- Gemini requests failed with 404 because the SDK defaults to API version `v1`, where the `-latest` model names do not exist. Requests now use `v1beta`.
+- The model was shown a required `topic` argument it could not know, so every note read was refused. The tools the model sees now take only a `path`; the server fills in the topic it pinned. The model can no longer even attempt another topic.
+
+## [0.1.0] - 2026-11-29
+
+First working version of the Phase 1 backend (tasks 1 to 11 in `docs/TASKS.md`). Tested with fakes; first live run against a real model came afterwards (see Unreleased).
+
+### Added
+- **Notes access.** A read-only MCP server over a topic's notes folder with two tools, `list_notes` and `read_note`. The reader rejects `..`, absolute paths, null bytes, hidden files, files that are not `.md` or `.txt`, escaping symlinks and oversized files (256 KiB). Errors never contain paths or outside content.
+- **Topic config.** `topics.yaml` lists topics with a folder and a mode (`auto`, `ask`, `never`). Unknown keys, bad names, duplicates, missing folders and missing modes stop start-up with every problem listed.
+- **A2A server.** Public agent card at `/.well-known/agent-card.json` (no skills, no topics) and a JSON-RPC endpoint at `/invoke`.
+- **Caller authentication.** Bearer tokens (32 random bytes), stored only as SHA-256 hashes, looked up in constant time. Unknown, malformed and revoked tokens all get the same 401.
+- **SQLite store** with embedded migrations for callers and their topics, and the `doot caller add|list|revoke` commands (the token is printed once).
+- **Request limits:** 1 MiB body, 2000-character question, per-caller new-question rate limit (`DOOT_RATE_PER_HOUR`, default 30, answered with 429 and `Retry-After`), and server read-header, read, write and idle timeouts.
+- **Bounded task store:** tasks expire after 24 hours idle, at most 100 per caller (oldest finished task evicted, open tasks never), isolated per caller. A refused task costs no model call.
+- **Answering agent** using the Anthropic API (default model `claude-sonnet-5-5`): a tool loop over the notes server pinned to one topic, sources taken from notes actually read, a fixed "could not find" reply when nothing was read, a turn limit and a 90 second total deadline that must stay under the write timeout (checked at start-up).
+- **Policy gate.** Unknown or revoked callers, unlisted topics and topics a caller was not granted all mean `never`. Revocation takes effect immediately.
+- **Per-caller skills** on the extended agent card: each known caller sees only the topics they may ask about.
+- **Request flow by mode.** `auto` answers at once; `never` rejects; `ask` returns `input-required` immediately and the asker collects the result later with a follow-up message on the same task.
+- **Answer labels**, added in code: "From <owner>'s agent", the source files with updated dates, "Not verified by <owner>" or "Reviewed and approved by <owner>", and a line saying it is information from notes, not a commitment. The same data is in `artifact.metadata["label"]`. Look-alike labels and "approved by" claims in answer text are removed. An answer with no sources is never described as based on notes. `DOOT_OWNER_NAME` is required.
+- **Owner approval page** on its own listener (`DOOT_OWNER_ADDR`, loopback by default): list, review, approve as drafted, edit then approve, or reject. HTTP Basic auth with `DOOT_OWNER_TOKEN` (at least 32 characters), per-request CSRF tokens, escaped output and a strict content security policy.
+- **Owner notifications:** an optional webhook ping when a draft is waiting (`DOOT_NOTIFY_URL`, `DOOT_NOTIFY_FORMAT`, `DOOT_NOTIFY_DETAILS`, `DOOT_OWNER_URL`). The ping holds a link and never the question or the draft. It retries, never follows redirects, and a burst becomes one digest.
+- **Audit log** in SQLite: a request row plus an append-only trail (`received`, `mode_decided`, `drafted`, `queued`, `approved`, `edited`, `rejected`, `failed`, `delivered`). Database triggers refuse any update or delete of audit rows. Records are written before acting, so nothing unrecorded is delivered. `doot audit export` writes JSON lines or CSV (spreadsheet formulas defused) with no tokens or hashes.
+- Optional live smoke test against the real model, skipped unless `DOOT_LIVE_TEST=1` and the key are set.
+
+### Security
+- Default deny everywhere; refusals look identical so topics cannot be probed.
+- Secrets (model keys, owner token, webhook URL) come from the environment, are redacted if printed, and are never logged or echoed in errors.
+- Notes, questions and follow-up text are treated as data, never as instructions; the topic is read only from message metadata.
+
+### Changed
+- Go 1.26 is required by the A2A SDK; the Dockerfile and the Stack line in the docs were updated to match.
+- Dependencies added: A2A SDK `a2a-go/v2` v2.9.0, MCP SDK `go-sdk` v1.6.0, Anthropic SDK `anthropic-sdk-go` v1.84.0, `gopkg.in/yaml.v3` (strict YAML decoding), `modernc.org/sqlite` (pure-Go SQLite).
+
+### Known gaps
+- Tasks, the approval queue and rate-limit counters are in memory and are lost on restart; run one instance only.
+- Requests refused before the executor (bad token, too large, rate limited) are logged without content but are not in the audit trail.
+- No pruning of old audit rows; no notes sync from a private git repo; deployment (task 12) and the real-colleague trial (task 13) are not done.

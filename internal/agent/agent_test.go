@@ -27,10 +27,11 @@ const (
 
 // step is one scripted model turn.
 type step struct {
-	delay  time.Duration // sleep before replying
-	status int           // non-zero: reply with this HTTP error instead
-	blocks []map[string]any
-	stop   string
+	delay     time.Duration // sleep before replying
+	status    int           // non-zero: reply with this HTTP error instead
+	errStatus string        // the provider's status label in that error (Gemini)
+	blocks    []map[string]any
+	stop      string
 }
 
 func toolUse(id, name string, input map[string]any) step {
