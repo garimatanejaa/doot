@@ -300,3 +300,65 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha,scope=fly
+
+  # Deploys to Fly. ONLY the main branch ever gets here: every other branch gets a preview instead
+  # (preview.yml, which deploys nothing). The job is skipped until the Fly settings exist, so this
+  # file is safe to merge first. One-time setup: bash deploy/fly/setup-cd.sh (docs/DEPLOY-FLY.md).
+  deploy-fly:
+    needs: [test, web, image, image-fly]
+    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && vars.FLY_TOML != '' }}
+    runs-on: ubuntu-latest
+    # The Fly token lives in this GitHub environment, which is limited to the main branch.
+    environment: production
+    permissions:
+      contents: read
+    concurrency:
+      group: deploy-fly
+      cancel-in-progress: false
+    steps:
+      - uses: superfly/flyctl-actions/setup-flyctl@master
+
+      - name: Write the Fly settings
+        env:
+          FLY_TOML: ${{ vars.FLY_TOML }}
+          FLY_TOPICS_YAML: ${{ vars.FLY_TOPICS_YAML }}
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/fly"
+          mkdir -p "$dir"
+          printf '%s\n' "$FLY_TOML" > "$dir/fly.toml"
+          printf '%s\n' "$FLY_TOPICS_YAML" > "$dir/topics.yaml"
+          [ -s "$dir/topics.yaml" ] || { echo "The FLY_TOPICS_YAML variable is empty."; exit 1; }
+          app="$(sed -n 's/^app = "\(.*\)"$/\1/p' "$dir/fly.toml")"
+          url="$(sed -n 's/^  DOOT_PUBLIC_URL = "\(.*\)"$/\1/p' "$dir/fly.toml")"
+          printf '%s' "$app" | grep -Eq '^[a-z][a-z0-9-]{2,29}$' || { echo "Could not read a valid app name from FLY_TOML."; exit 1; }
+          printf '%s' "$url" | grep -Eq '^https://[a-z0-9.-]+$' || { echo "Could not read a valid DOOT_PUBLIC_URL from FLY_TOML."; exit 1; }
+          echo "FLY_APP=$app" >> "$GITHUB_ENV"
+          echo "PUBLIC_URL=$url" >> "$GITHUB_ENV"
+
+      # The image built and tested earlier in this same run, by its exact commit tag.
+      # fly resolves [[files]] paths from the folder it runs in, so run where topics.yaml is.
+      - name: Deploy this commit to Fly
+        working-directory: ${{ runner.temp }}/fly
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          repo="${GITHUB_REPOSITORY,,}"
+          image="ghcr.io/${repo}-fly:sha-${GITHUB_SHA::7}"
+          echo "Deploying $image to $FLY_APP"
+          flyctl deploy -c fly.toml -a "$FLY_APP" --image "$image" --ha=false
+
+      - name: Check the live site
+        run: |
+          set -euo pipefail
+          code=000
+          for _ in $(seq 1 60); do
+            code="$(curl -s -o /dev/null -w '%{http_code}' "$PUBLIC_URL/.well-known/agent-card.json" || true)"
+            [ "$code" = 200 ] && break
+            sleep 3
+          done
+          [ "$code" = 200 ] || { echo "agent card returned $code after the deploy"; exit 1; }
+          curl -fsS "$PUBLIC_URL/" | grep -q 'Ask my agent' || { echo "the home page is not the new site"; exit 1; }
+          [ "$(curl -s -o /dev/null -w '%{http_code}' -X POST "$PUBLIC_URL/invoke")" = 401 ] || { echo "/invoke did not refuse without a token"; exit 1; }
+          echo "Live: $PUBLIC_URL"
