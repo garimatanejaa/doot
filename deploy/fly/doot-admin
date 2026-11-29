@@ -1,0 +1,7 @@
+#!/bin/sh
+# Runs a doot command as the service user, so files it creates (the database) stay
+# owned by the user the service runs as. For example, over `fly ssh console -C`:
+#   doot-admin caller add --name "Colleague" --topics project-status
+#   doot-admin caller list
+#   doot-admin audit export --format csv
+exec su-exec 65532:65532 env HOME=/tmp DOOT_DB="${DOOT_DB:-/data/doot.db}" /doot "$@"

@@ -1,0 +1,15 @@
+# Copy to deploy/fly/topics.yaml (which git ignores) and edit.
+# Folders are paths inside your notes repository, which the machine keeps at /data/notes/repo.
+topics:
+  - name: project-status
+    description: Current status of active projects
+    folder: /data/notes/repo/project-status
+    mode: auto
+  - name: oncall
+    description: On-call handoffs, incidents and runbooks
+    folder: /data/notes/repo/oncall
+    mode: auto
+  - name: decisions
+    description: Why we decided what we decided
+    folder: /data/notes/repo/decisions
+    mode: ask

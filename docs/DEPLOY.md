@@ -1,5 +1,7 @@
 # Deploying Doot on an always-on machine
 
+> Using Fly.io instead of your own machine? See [`DEPLOY-FLY.md`](DEPLOY-FLY.md).
+
 This guide puts Doot on a Linux machine that stays on, so a colleague's agent can reach it any time without your own computer running. It uses Docker Compose and Tailscale, and works on any host that can run Docker.
 
 Read `INTEGRATION.md` for how the two sides then use it, and `NOTES-GUIDE.md` for what to put in the notes.
@@ -45,7 +47,7 @@ You need an **always-on Linux machine with Docker**, about 1 GB of memory, and a
 | A spare computer or Raspberry Pi at home or work, left on | Free | Always on, but not your daily computer. Needs reliable power and Wi-Fi. No card or account needed |
 | A small VPS (any provider) | Roughly $4 to $6 a month | Simplest to keep running. Needs a payment method |
 | Oracle Cloud "Always Free" server | $0, but a card is needed to sign up | Terms changed in 2026; idle free servers can be reclaimed |
-| Fly.io | $0 in practice with a card on file ($5 monthly allowance covers about $2.40 of use); only a 7-day $1 credit without one | Fly does not run Docker Compose. It would need its own configuration (a `fly.toml`) instead of these files |
+| Fly.io | $0 in practice with a card on file ($5 monthly allowance covers about $3 of use); only a 7-day $1 credit without one | Does not use these Compose files. Has its own guide and image: [`DEPLOY-FLY.md`](DEPLOY-FLY.md) |
 | Free "sleeping" web hosts | Free | Not suitable: they stop when idle and lose waiting approvals and the database |
 
 **If you will not give a payment card to anyone,** the realistic free option is a spare always-on machine. Say which you choose and, if it is not a plain Docker host, the files here will need adapting.

@@ -1,0 +1,27 @@
+# syntax=docker/dockerfile:1
+#
+# Doot for Fly.io: one image that runs the notes sync and Doot together, because
+# Fly runs one container per machine (no Compose sidecars) and mounts the volume
+# owned by root. The entrypoint starts as root only to fix that ownership, then runs
+# BOTH processes as the unprivileged uid 65532. The hardened distroless image
+# (deploy/Dockerfile) stays the one to use anywhere Docker Compose is available.
+
+FROM --platform=$BUILDPLATFORM golang:1.26 AS build
+ARG TARGETOS
+ARG TARGETARCH
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+RUN CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH:-amd64} go build -trimpath -ldflags="-s -w" -o /out/doot ./cmd/doot
+
+FROM alpine:3.21
+RUN apk add --no-cache git su-exec ca-certificates
+COPY --from=build /out/doot /doot
+COPY deploy/notes-sync/sync.sh /sync.sh
+COPY deploy/fly/entrypoint.sh /entrypoint.sh
+COPY deploy/fly/doot-admin /usr/local/bin/doot-admin
+RUN chmod 755 /sync.sh /entrypoint.sh /usr/local/bin/doot-admin
+ENV HOME=/tmp
+EXPOSE 8080 8081
+ENTRYPOINT ["/entrypoint.sh"]

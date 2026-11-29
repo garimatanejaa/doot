@@ -141,3 +141,106 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
+
+  # The Fly.io image (deploy/Dockerfile.fly): notes sync and Doot in one container.
+  image-fly:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build Fly image for checks
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/Dockerfile.fly
+          load: true
+          tags: doot-fly:ci
+          cache-from: type=gha,scope=fly
+          cache-to: type=gha,mode=max,scope=fly
+
+      - name: The Fly image syncs notes, runs as non-root and serves
+        run: |
+          set -euo pipefail
+
+          # A local git repository stands in for the notes repository.
+          git init -q -b main notes-src
+          (cd notes-src && git config user.email ci@example.com && git config user.name ci \
+            && mkdir status && echo "on track" > status/a.md && git add -A && git commit -q -m notes)
+          printf 'topics:\n  - name: smoke\n    description: Smoke test\n    folder: /data/notes/repo/status\n    mode: auto\n' > fly-topics.yaml
+
+          # An empty named volume is owned by root, like a fresh Fly volume. The entrypoint must cope.
+          docker volume create fly-data >/dev/null
+          docker run -d --name doot-fly-smoke -p 8080:8080 \
+            -v fly-data:/data -v "$PWD/notes-src:/src:ro" -v "$PWD/fly-topics.yaml:/config/topics.yaml:ro" \
+            -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e 'GIT_CONFIG_VALUE_0=*' \
+            -e NOTES_REPO=file:///src -e NOTES_DIR=/data/notes/repo -e SYNC_INTERVAL=300 \
+            -e DOOT_ADDR=0.0.0.0:8080 -e DOOT_OWNER_ADDR=0.0.0.0:8081 -e DOOT_PUBLIC_URL=https://doot.example \
+            -e DOOT_TOPICS=/config/topics.yaml -e DOOT_DB=/data/doot.db -e DOOT_OWNER_NAME=CI \
+            -e DOOT_OWNER_TOKEN=ci-token-ci-token-ci-token-ci-token-12 -e ANTHROPIC_API_KEY=ci-not-a-real-key \
+            doot-fly:ci
+
+          code=000
+          for _ in $(seq 1 60); do
+            code="$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/.well-known/agent-card.json || true)"
+            [ "$code" = 200 ] && break
+            sleep 1
+          done
+          if [ "$code" != 200 ]; then docker logs doot-fly-smoke; echo "card status: $code"; exit 1; fi
+
+          # The notes were synced, onto the volume, with the commit date restored as modified time.
+          docker exec doot-fly-smoke test -f /data/notes/repo/status/a.md
+
+          # Both Doot and the volume belong to the unprivileged user, not root.
+          uid="$(docker exec doot-fly-smoke sh -c 'grep "^Uid:" /proc/$(pidof doot)/status | cut -f2')"
+          [ "$uid" = 65532 ] || { echo "doot runs as uid $uid"; exit 1; }
+
+          # The admin helper works and the database it creates is owned by the service user.
+          docker exec doot-fly-smoke doot-admin caller add --name CI --topics smoke | grep -q '^token: '
+          docker exec doot-fly-smoke doot-admin caller list | grep -q CI
+          owner="$(docker exec doot-fly-smoke stat -c %u /data/doot.db)"
+          [ "$owner" = 65532 ] || { echo "database owned by uid $owner"; exit 1; }
+
+          # The public card lists no topics; /invoke refuses without a token.
+          curl -fsS http://127.0.0.1:8080/.well-known/agent-card.json \
+            | python3 -c 'import json,sys; c=json.load(sys.stdin); assert c["skills"] == [], c["skills"]; print("card ok")'
+          code="$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8080/invoke)"
+          [ "$code" = 401 ] || { echo "expected 401 without a token, got $code"; exit 1; }
+          echo "fly image checks passed"
+          docker rm -f doot-fly-smoke >/dev/null
+
+      - name: Log in to GHCR
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Image name and tags
+        id: meta
+        if: github.event_name != 'pull_request'
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository }}-fly
+          tags: |
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=sha,format=short
+            type=semver,pattern={{version}}
+
+      - name: Publish (amd64)
+        if: github.event_name != 'pull_request'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/Dockerfile.fly
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=fly

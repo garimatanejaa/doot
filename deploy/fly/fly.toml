@@ -1,0 +1,56 @@
+# Fly.io configuration for Doot. setup.sh fills in the __PLACEHOLDERS__ and writes
+# fly.local.toml (ignored by git); you do not edit this template for a normal setup.
+# Guide: docs/DEPLOY-FLY.md
+app = "__APP__"
+primary_region = "__REGION__"
+
+# Ask the machine to stop with SIGTERM and give Doot a few seconds to finish.
+kill_signal = "SIGTERM"
+kill_timeout = 15
+
+[build]
+  image = "ghcr.io/garimatanejaa/doot-fly:latest"
+
+[env]
+  # [::] accepts IPv4 and IPv6, which Fly's proxy and `fly proxy` need.
+  DOOT_ADDR = "[::]:8080"
+  DOOT_OWNER_ADDR = "[::]:8081"
+  DOOT_PUBLIC_URL = "__PUBLIC_URL__"
+  DOOT_TOPICS = "/config/topics.yaml"
+  DOOT_DB = "/data/doot.db"
+  DOOT_OWNER_NAME = "__OWNER_NAME__"
+  DOOT_MODEL_PROVIDER = "__PROVIDER__"
+  NOTES_REPO = "__NOTES_REPO__"
+  NOTES_BRANCH = "__NOTES_BRANCH__"
+  NOTES_DIR = "/data/notes/repo"
+  SYNC_INTERVAL = "300"
+  # Secrets (set by setup.sh, never written here): DOOT_OWNER_TOKEN, ANTHROPIC_API_KEY or
+  # GEMINI_API_KEY, and NOTES_GIT_TOKEN for a private notes repository.
+
+[mounts]
+  source = "doot_data"
+  destination = "/data"
+
+# Only the agent endpoint is public. Port 8081 (the owner page) has no service entry, so
+# it is reachable only through `fly proxy`, never from the internet.
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    grace_period = "40s"
+    interval = "30s"
+    method = "GET"
+    timeout = "5s"
+    path = "/.well-known/agent-card.json"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"
+
+[[files]]
+  guest_path = "/config/topics.yaml"
+  local_path = "topics.yaml"
