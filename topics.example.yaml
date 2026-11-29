@@ -1,4 +1,15 @@
 # Copy to topics.yaml and edit. Only topics listed here are reachable.
+# This example works as it is: both folders are sample notes in this repository.
+#
+#   name         the id the other side asks for (lowercase letters, digits, - and _)
+#   description  shown on the agent card of callers who may use the topic
+#   folder       where the notes live; relative paths are relative to this file
+#   mode         auto  = answer at once from the notes
+#                ask   = draft an answer and wait for you to approve, edit or reject it
+#                never = always refuse (not advertised to anyone)
+#
+# A topic is only reachable by callers you grant it to:
+#   doot caller add --name "Colleague" --topics project-status,decisions
 topics:
   - name: project-status
     description: Current status of active projects
@@ -6,5 +17,5 @@ topics:
     mode: auto
   - name: decisions
     description: Why we decided what we decided
-    folder: notes/decisions
+    folder: testdata/notes/decisions
     mode: ask

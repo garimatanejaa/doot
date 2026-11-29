@@ -7,6 +7,10 @@ Every change to Doot is recorded here, newest first. The format follows [Keep a 
 ## [Unreleased]
 
 ### Added
+- `docs/INTEGRATION.md`: a setup and working guide for two people and their agents. Owner-side steps with checks, the asker-side protocol with real request and response examples, rules for the asking agent, a working-agreement checklist, recipes (after an on-call shift, any project, onboarding) and troubleshooting.
+- `docs/NOTES-GUIDE.md`: how to write notes Doot can answer from (what Doot reads, topic design, writing rules, what must never be shared), templates for project status, decisions, on-call handoffs, incidents, runbooks and FAQs, an after-on-call checklist, and rules for AI agents that write notes.
+- README sections "Topics and notes: what to maintain" and "Working with a colleague's agent".
+- A sample `testdata/notes/decisions/example.md`, and a test that `topics.example.yaml` loads as it is.
 - **Gemini as a second model provider.** `DOOT_MODEL_PROVIDER=gemini` with `GEMINI_API_KEY` (a free key from Google AI Studio works for trying it out). `DOOT_MODEL` optionally picks the model. Anthropic stays the default.
 - Startup warning when Gemini is selected: on Google's free tier, submitted content may be used to improve Google products and reviewed by people, so use it only with sample or non-sensitive notes.
 - The live smoke test (`internal/agent/live_test.go`) now works for either provider.
@@ -14,6 +18,7 @@ Every change to Doot is recorded here, newest first. The format follows [Keep a 
 - `docs/HLD.md` (high-level design), `docs/LLD.md` (low-level design) and this file.
 
 ### Changed
+- `topics.example.yaml` now works as it is after copying (both topics point at sample notes in this repository) and explains each field.
 - The answering loop is now one provider-neutral piece (`internal/agent/agent.go`) with thin Anthropic and Gemini backends. All the safety rules (topic pinning, notes tools only, sources from real reads, the no-source fallback, turn limit, deadline) live in the shared loop.
 - Default Gemini model is `gemini-flash-lite-latest`. `gemini-2.5-flash` and `gemini-2.5-flash-lite` are no longer offered to new Google accounts.
 - Added the Google Gen AI SDK (`google.golang.org/genai`) to the Stack in `docs/IMPLEMENTATION.md`.
