@@ -566,3 +566,50 @@ func TestRunAnswersWithGemini(t *testing.T) {
 		t.Errorf("the Gemini key was not sent to the Gemini API: %q", got)
 	}
 }
+
+// The public home page is served by the real service when enabled, and absent when it is not.
+func TestRunServesTheHomePageOnlyWhenEnabled(t *testing.T) {
+	for _, enabled := range []bool{true, false} {
+		ln := listen(t)
+		env := envFor(ln, writeTopics(t, goodTopics))
+		env.HomePage = enabled
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan error, 1)
+		go func() { done <- run(ctx, env, ln) }()
+
+		base := "http://" + ln.Addr().String()
+		var code int
+		var body string
+		var csp string
+		for i := 0; i < 50; i++ {
+			resp, err := http.Get(base + "/")
+			if err == nil {
+				b, _ := io.ReadAll(resp.Body)
+				resp.Body.Close()
+				code, body, csp = resp.StatusCode, string(b), resp.Header.Get("Content-Security-Policy")
+				break
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		if enabled {
+			if code != http.StatusOK || !strings.Contains(body, "Doot") || !strings.Contains(csp, "default-src 'none'") {
+				t.Errorf("enabled: GET / = %d, csp %q, body %q", code, csp, body)
+			}
+		} else if code != http.StatusNotFound {
+			t.Errorf("disabled: GET / = %d, want 404", code)
+		}
+		// Either way the agent card is there and names no topics.
+		resp, err := http.Get(base + "/.well-known/agent-card.json")
+		if err != nil || resp.StatusCode != http.StatusOK {
+			t.Errorf("agent card: %v %v", resp, err)
+		} else {
+			resp.Body.Close()
+		}
+		cancel()
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			t.Error("run did not stop")
+		}
+	}
+}

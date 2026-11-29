@@ -1,0 +1,23 @@
+{
+  "name": "doot-home",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Doot's public home page: a static Next.js export that the Doot service embeds and serves at /.",
+  "scripts": {
+    "dev": "NEXT_TELEMETRY_DISABLED=1 next dev",
+    "build": "NEXT_TELEMETRY_DISABLED=1 next build",
+    "build:embed": "npm run build && node scripts/embed.mjs",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "next": "16.4.6",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "typescript": "7.0.2"
+  }
+}

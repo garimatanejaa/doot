@@ -73,9 +73,14 @@ go run ./cmd/doot audit export --format json     # or csv; also --since DATE, --
 | `DOOT_DB` | SQLite file for callers and the audit log, default `doot.db`. |
 | `DOOT_ADDR`, `DOOT_PUBLIC_URL` | Listen address and the https URL the agent card advertises. Set both together. |
 | `DOOT_OWNER_ADDR`, `DOOT_OWNER_URL` | Owner page address (default loopback) and the URL used in notification links. |
+| `DOOT_HOME_PAGE` | `true` (default) serves a public home page at `/`; `false` leaves `/` as a 404. |
 | `DOOT_RATE_PER_HOUR` | New questions per caller per hour, default 30. |
 | `DOOT_NOTIFY_URL` | Optional webhook that pings the owner when a request is waiting (https, or http for localhost). |
 | `DOOT_NOTIFY_FORMAT`, `DOOT_NOTIFY_DETAILS` | `text` or `json`; add asker and topic to the ping. |
+
+## The home page
+
+Opening a running Doot at `/` shows a public home page (built with Next.js, in `web/`): what Doot is, how it works, how it stays safe, the agent card and `/invoke` addresses with a ready-made example request, and whether this agent is online. It is the same for every owner and shows nothing about yours: no name, topics, notes or settings. It is built to static files and embedded in the Doot binary, so nothing extra runs in production. Turn it off with `DOOT_HOME_PAGE=false`. To work on it, see [`web/README.md`](web/README.md).
 
 ## Topics and notes: what to maintain
 
@@ -123,6 +128,7 @@ DOOT_LIVE_TEST=1 DOOT_MODEL_PROVIDER=gemini go test ./internal/agent -run TestLi
 ## Docs
 
 - `CHANGELOG.md`: every change, newest first.
+- `web/README.md`: the Next.js home page and how to build it.
 - `docs/DEPLOY-FLY.md`: running Doot on Fly.io (one small machine, a guided `deploy/fly/setup.sh`).
 - `docs/DEPLOY.md`: running Doot on an always-on machine with Docker Compose and Tailscale (files in `deploy/`).
 - `docs/INTEGRATION.md`: setting Doot up between two people and their agents (owner side, asker side, working agreement, after-on-call recipe, troubleshooting).

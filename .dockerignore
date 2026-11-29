@@ -12,3 +12,7 @@ deploy/.env
 deploy/topics.yaml
 docs
 *.md
+web/node_modules
+web/.next
+web/out
+internal/web/dist/*

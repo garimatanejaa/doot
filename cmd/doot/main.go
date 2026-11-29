@@ -18,6 +18,7 @@ import (
 	"doot/internal/config"
 	"doot/internal/policy"
 	"doot/internal/store"
+	"doot/internal/web"
 )
 
 const shutdownTimeout = 5 * time.Second
@@ -147,6 +148,7 @@ func runWith(ctx context.Context, env config.Env, ln, ownerLn net.Listener) erro
 		Audit:       db,
 		OwnerName:   env.OwnerName,
 		RatePerHour: env.RatePerHour,
+		Home:        homePage(env),
 	})
 	if err != nil {
 		return err
@@ -215,4 +217,12 @@ func providerWarning(provider string) string {
 		return "Gemini is the model provider. On Google's free tier, questions and the notes the model reads may be used to improve Google products and reviewed by people. Use a paid key, or keep sensitive notes out, for real use."
 	}
 	return ""
+}
+
+// homePage is the public home page, or nil when DOOT_HOME_PAGE is off.
+func homePage(env config.Env) http.Handler {
+	if !env.HomePage {
+		return nil
+	}
+	return web.Handler()
 }

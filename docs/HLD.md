@@ -53,6 +53,7 @@ Two listeners, deliberately separate. The **public** one serves other people's a
 | A2A server | `internal/a2aserver` | Agent card, bearer-token auth, limits, the request executor, labeling, task store |
 | Approval | `internal/approval` | The owner's queue, the review page, the webhook notifier |
 | Persistence | `internal/store` | SQLite: callers, requests, append-only audit log, export |
+| Home page | `web/` (Next.js source), `internal/web` | A generic public page at `/`, built to static files and embedded in the binary; no Node at runtime |
 
 Packages import downward only; nothing imports `cmd/doot`. `a2aserver` and `approval` never import each other: `cmd/doot` joins them with a small adapter.
 
@@ -123,6 +124,7 @@ Trust boundaries: the asker is semi-trusted (named, but their text is data); the
 | Topic probing | All refusals share one text and one shape |
 | Secrets in code or logs | API keys, owner token and webhook URL come from the environment, are redacted when printed, and never logged; caller tokens are shown once at creation |
 | XSS and CSRF on the owner page | `html/template` escaping, strict CSP and headers, per-request CSRF tokens, Basic auth on every route, separate listener |
+| The public home page | Static files only (the page and its own build assets), identical for every owner, with no owner data. Served by a handler that allows only `GET` and `HEAD`, no directory listings, no paths outside the build, and a strict Content-Security-Policy (`default-src 'none'`, `connect-src 'self'`). It makes no requests to other sites. It can be turned off (`DOOT_HOME_PAGE=false`) |
 | Flooding | Body size cap, question length cap, per-caller hourly limit, per-caller task cap, timeouts, bounded queue, digested notifications |
 | Tampered history | `audit` rows cannot be updated or deleted: database triggers refuse it, and the store has no method that tries |
 

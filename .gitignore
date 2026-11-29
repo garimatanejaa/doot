@@ -18,3 +18,7 @@ topics.yaml
 # Fly.io: the filled-in config and your topics (setup.sh writes the first)
 deploy/fly/fly.local.toml
 deploy/fly/topics.yaml
+
+# The built home page is generated (web/ -> internal/web/dist); only the placeholder is tracked
+internal/web/dist/*
+!internal/web/dist/.gitkeep
