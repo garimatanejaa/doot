@@ -173,12 +173,14 @@ jobs:
           (cd notes-src && git config user.email ci@example.com && git config user.name ci \
             && mkdir status && echo "on track" > status/a.md && git add -A && git commit -q -m notes)
           printf 'topics:\n  - name: smoke\n    description: Smoke test\n    folder: /data/notes/repo/status\n    mode: auto\n' > fly-topics.yaml
+          # git refuses to read a repository owned by another user. The sync runs as uid 65532 in the
+          # container, so give the stand-in repository to that uid.
+          sudo chown -R 65532:65532 notes-src
 
           # An empty named volume is owned by root, like a fresh Fly volume. The entrypoint must cope.
           docker volume create fly-data >/dev/null
           docker run -d --name doot-fly-smoke -p 8080:8080 \
             -v fly-data:/data -v "$PWD/notes-src:/src:ro" -v "$PWD/fly-topics.yaml:/config/topics.yaml:ro" \
-            -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e 'GIT_CONFIG_VALUE_0=*' \
             -e NOTES_REPO=file:///src -e NOTES_DIR=/data/notes/repo -e SYNC_INTERVAL=300 \
             -e DOOT_ADDR=0.0.0.0:8080 -e DOOT_OWNER_ADDR=0.0.0.0:8081 -e DOOT_PUBLIC_URL=https://doot.example \
             -e DOOT_TOPICS=/config/topics.yaml -e DOOT_DB=/data/doot.db -e DOOT_OWNER_NAME=CI \

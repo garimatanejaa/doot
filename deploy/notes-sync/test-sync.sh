@@ -56,4 +56,15 @@ mv "$T/src" "$T/src.gone"
 if run 2>/dev/null; then fail "sync of a missing repository succeeded"; fi
 [ -f "$T/dest/status/old.md" ] || fail "the last copy was lost"
 
+# 6. loop mode: a failure is reported as a failure, never as "notes synced"
+out="$(NOTES_REPO="file://$T/no-such-repo" NOTES_DIR="$T/d6" SYNC_LOOPS=1 sh "$HERE/sync.sh" 2>&1)" && fail "loop mode exited 0 after a failed clone"
+case "$out" in *"notes synced"*) fail "a failed clone was reported as synced: $out" ;; esac
+case "$out" in *"notes sync failed"*) ;; *) fail "a failed clone was not reported: $out" ;; esac
+
+# 7. loop mode: success names the commit
+git init -q -b main "$T/src2"
+( cd "$T/src2" && git config user.email t@example.com && git config user.name t && echo hi > a.md && git add -A && git commit -q -m x )
+out="$(NOTES_REPO="file://$T/src2" NOTES_DIR="$T/d7" SYNC_LOOPS=1 sh "$HERE/sync.sh" 2>&1)" || fail "loop mode failed on a good repository: $out"
+case "$out" in *"notes synced at "[0-9a-f]*) ;; *) fail "success did not name a commit: $out" ;; esac
+
 echo "ok: notes-sync"

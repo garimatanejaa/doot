@@ -35,26 +35,30 @@ git_auth() {
 }
 
 restore_dates() {
-  git -C "$DEST" -c core.quotepath=off ls-files | while IFS= read -r f; do
+  files="$(git -C "$DEST" -c core.quotepath=off ls-files)" || return 1
+  printf '%s\n' "$files" | while IFS= read -r f; do
     case "$f" in
       *.md|*.txt)
-        ts="$(git -C "$DEST" log -1 --format=%cd --date=format-local:%Y%m%d%H%M.%S -- "$f")"
+        ts="$(git -C "$DEST" log -1 --format=%cd --date=format-local:%Y%m%d%H%M.%S -- "$f")" || continue
         if [ -n "$ts" ]; then touch -t "$ts" "$DEST/$f"; fi
         ;;
     esac
   done
 }
 
+# Every step reports failure explicitly with "|| return 1". The loop below calls this
+# inside an `if`, where the shell's own exit-on-error is switched off, so without these
+# a failed clone would fall through and still be reported as "notes synced".
 sync_once() {
   if [ ! -d "$DEST/.git" ]; then
-    mkdir -p "$DEST"
-    git_auth clone --quiet --branch "$BRANCH" "$NOTES_REPO" "$DEST"
+    mkdir -p "$DEST" || return 1
+    git_auth clone --quiet --branch "$BRANCH" "$NOTES_REPO" "$DEST" || return 1
   else
-    git_auth -C "$DEST" fetch --quiet origin "$BRANCH"
-    git -C "$DEST" reset --hard --quiet "origin/$BRANCH"
-    git -C "$DEST" clean -fdq
+    git_auth -C "$DEST" fetch --quiet origin "$BRANCH" || return 1
+    git -C "$DEST" reset --hard --quiet "origin/$BRANCH" || return 1
+    git -C "$DEST" clean -fdq || return 1
   fi
-  restore_dates
+  restore_dates || return 1
 }
 
 if [ "${SYNC_ONCE:-}" = "1" ]; then
@@ -62,11 +66,18 @@ if [ "${SYNC_ONCE:-}" = "1" ]; then
   exit 0
 fi
 
+# SYNC_LOOPS=n stops after n rounds (used by the tests); the exit status is that of the last round.
+rounds=0
+last=0
 while true; do
   if sync_once; then
+    last=0
     echo "notes synced at $(git -C "$DEST" rev-parse --short HEAD)"
   else
+    last=1
     echo "notes sync failed; keeping the last copy" >&2
   fi
+  rounds=$((rounds + 1))
+  if [ -n "${SYNC_LOOPS:-}" ] && [ "$rounds" -ge "$SYNC_LOOPS" ]; then exit "$last"; fi
   sleep "$INTERVAL"
 done

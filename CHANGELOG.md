@@ -33,6 +33,8 @@ Every change to Doot is recorded here, newest first. The format follows [Keep a 
 - README rewritten: About, how it stays safe, status, setup, settings table, Gemini privacy note.
 
 ### Fixed
+- `deploy/notes-sync/sync.sh` reported "notes synced" after a failed clone or fetch when running in its normal loop (the shell's exit-on-error is off inside an `if`, so the failure was ignored). Every step now reports failure explicitly, the log says "notes sync failed; keeping the last copy", and the loop mode has regression tests (`SYNC_LOOPS=n` runs n rounds for testing).
+- The CI check of the Fly image failed because git refused to read the stand-in notes repository, which belonged to the runner's user and not the container's. The test repository now belongs to uid 65532.
 - Gemini requests failed with 404 because the SDK defaults to API version `v1`, where the `-latest` model names do not exist. Requests now use `v1beta`.
 - The model was shown a required `topic` argument it could not know, so every note read was refused. The tools the model sees now take only a `path`; the server fills in the topic it pinned. The model can no longer even attempt another topic.
 
