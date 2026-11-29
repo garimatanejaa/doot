@@ -35,6 +35,9 @@ type Env struct {
 	// OwnerToken is DOOT_OWNER_TOKEN, the password for the owner's page. A secret.
 	OwnerToken string
 
+	// HomePage is DOOT_HOME_PAGE: serve the public home page at "/" (default true).
+	HomePage bool
+
 	// ModelProvider is DOOT_MODEL_PROVIDER: "anthropic" (default) or "gemini".
 	// Model is DOOT_MODEL, an optional model name for that provider.
 	ModelProvider string
@@ -54,8 +57,8 @@ func (e Env) String() string {
 	if e.AnthropicKey != "" {
 		key = "[redacted]"
 	}
-	return fmt.Sprintf("Env{TopicsPath:%q DBPath:%q Addr:%q PublicURL:%q OwnerName:%q OwnerAddr:%q RatePerHour:%d OwnerToken:%s NotifyURL:%s Provider:%s Model:%q GeminiKey:%s AnthropicKey:%s}",
-		e.TopicsPath, e.DBPath, e.Addr, e.PublicURL, e.OwnerName, e.OwnerAddr, e.RatePerHour, redact(e.OwnerToken), redact(e.NotifyURL), e.ModelProvider, e.Model, redact(e.GeminiKey), key)
+	return fmt.Sprintf("Env{TopicsPath:%q DBPath:%q Addr:%q PublicURL:%q OwnerName:%q OwnerAddr:%q HomePage:%t RatePerHour:%d OwnerToken:%s NotifyURL:%s Provider:%s Model:%q GeminiKey:%s AnthropicKey:%s}",
+		e.TopicsPath, e.DBPath, e.Addr, e.PublicURL, e.OwnerName, e.OwnerAddr, e.HomePage, e.RatePerHour, redact(e.OwnerToken), redact(e.NotifyURL), e.ModelProvider, e.Model, redact(e.GeminiKey), key)
 }
 
 func redact(s string) string {
@@ -165,6 +168,13 @@ func LoadEnv(getenv func(string) string) (Env, error) {
 	}
 	if err := env.loadNotify(getenv); err != nil {
 		return Env{}, err
+	}
+	switch getenv("DOOT_HOME_PAGE") {
+	case "", "1", "true":
+		env.HomePage = true
+	case "0", "false":
+	default:
+		return Env{}, errors.New("config: DOOT_HOME_PAGE must be true or false")
 	}
 	env.RatePerHour = DefaultRatePerHour
 	if v := getenv("DOOT_RATE_PER_HOUR"); v != "" {

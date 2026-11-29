@@ -58,6 +58,9 @@ type Options struct {
 	// Audit records every request and each step. Required with the real executor:
 	// without a trail the server refuses to start.
 	Audit AuditLog
+	// Home, when set, serves the public home page: it answers "GET /" and "GET /_next/...",
+	// and nothing else. Nil means "/" is a 404, as before.
+	Home http.Handler
 	// Skills, when set, enables the extended agent card: each authenticated
 	// caller sees only the topics they may ask about, as skills.
 	Skills SkillSource
@@ -126,6 +129,10 @@ func New(o Options) (http.Handler, error) {
 	handler := a2asrv.NewHandler(exec, opts...)
 	mux := http.NewServeMux()
 	mux.Handle("POST "+invokePath, authenticate(o.Callers, limitBody(rateLimit(newRateLimiter(rate, now), a2asrv.NewJSONRPCHandler(handler)))))
+	if o.Home != nil {
+		mux.Handle("GET /{$}", o.Home)
+		mux.Handle("GET /_next/{path...}", o.Home)
+	}
 	mux.Handle("GET "+a2asrv.WellKnownAgentCardPath, a2asrv.NewStaticAgentCardHandler(card))
 	return mux, nil
 }

@@ -19,6 +19,8 @@ internal/a2aserver/ server.go auth.go limits.go ratelimit.go taskstore.go
                  executor.go label.go approvals.go
 internal/approval/ queue.go page.go notifier.go
 internal/store/  store.go audit.go sqlite.go token.go  migrations/*.sql
+internal/web/    web.go   the embedded home page handler        dist/ (generated; only .gitkeep is tracked)
+web/             Next.js project (static export)               scripts/embed.mjs copies out/ into internal/web/dist
 deploy/          Dockerfile docker-compose.yml env.example topics.example.yaml backup.sh
                  notes-sync/sync.sh (+ test-sync.sh)   tailscale/serve.json
 ```
@@ -28,10 +30,11 @@ deploy/          Dockerfile docker-compose.yml env.example topics.example.yaml b
 | `config` | nothing internal |
 | `notes` | nothing internal (it takes a topic-to-folder map) |
 | `store` | nothing internal |
+| `web` | nothing internal |
 | `policy` | `config`, `store` |
 | `agent` | `notes` |
 | `approval` | `store` |
-| `a2aserver` | `agent`, `policy`, `store` |
+| `a2aserver` | `agent`, `policy`, `store` (and an `http.Handler` for the home page, passed in by `cmd/doot`) |
 | `cmd/doot` | everything |
 
 `a2aserver` and `approval` do not import each other. `cmd/doot/approvals.go` converts between `approval.Item` and `a2aserver.Pending/Outcome`.
@@ -118,6 +121,7 @@ Errors from the reader become tool errors with the sentinel text.
 - negative rate, TTL or cap are errors; zero means the defaults (`DefaultRatePerHour` 30, `DefaultTaskTTL` 24 h, `DefaultMaxTasksPerCaller` 100).
 
 Routes (`http.ServeMux`, method-qualified):
+- `GET /{$}` and `GET /_next/{path...}`: the home page handler, only when `Options.Home` is set (`cmd/doot` sets it unless `DOOT_HOME_PAGE=false`);
 - `GET /.well-known/agent-card.json`: static public card, JSON-RPC interface at `<PublicURL>/invoke`, no skills, `extendedAgentCard: true` when `Skills` is set;
 - `POST /invoke`: `authenticate` -> `limitBody` -> `rateLimit` -> A2A JSON-RPC handler;
 - everything else: 404.
@@ -191,6 +195,15 @@ Every refusal uses `refusalText`; every failure uses `failureText`. `Cancel` emi
 ### 6.8 `approvals.go`
 
 The `Approvals` interface (`Submit(Pending)`, `Outcome(callerID, taskID)`) plus `Pending` and `Outcome` types. `AuditLog` (`RecordRequest`, `Apply`) is defined in `executor.go`; `*store.SQLite` satisfies it.
+
+### 6.9 `internal/web`: the home page
+
+`web.Handler()` serves the embedded `dist/` (`//go:embed all:dist`, because the export's `_next` folder starts with an underscore). It serves exactly two things:
+- `/` -> `index.html` with `Cache-Control: no-cache` (a release can change it);
+- `/_next/...` -> the build's own files with `Cache-Control: public, max-age=31536000, immutable` (the names carry a content hash). A path must pass `fs.ValidPath`, contain no backslash or NUL, and equal its cleaned form; directories are never listed; anything else is 404.
+Only `GET` and `HEAD` are accepted (405 with `Allow` otherwise). Every response, including 404s, carries a Content-Security-Policy of `default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'` (inline script is needed for the static export's hydration data), plus `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer` and a restrictive `Permissions-Policy`. If `dist/` has no `index.html` (an unbuilt checkout) a small built-in page is served so `go run` still works.
+
+The page itself (`web/`): a server-rendered page of static text plus one client component (`components/Connect.tsx`) that derives the address from `window.location.origin`, fetches `/.well-known/agent-card.json` for an online badge, and offers copy buttons and an example request. It holds no owner data. Tests: `internal/web/web_test.go` (including that every asset the embedded page refers to is served) and the mounting tests in `internal/a2aserver/home_test.go`.
 
 ## 7. `internal/approval`
 

@@ -350,3 +350,21 @@ func TestGeminiKeyIsRedacted(t *testing.T) {
 		}
 	}
 }
+
+func TestHomePageSetting(t *testing.T) {
+	def, err := config.LoadEnv(getenv(nil))
+	if err != nil || !def.HomePage {
+		t.Fatalf("default = %+v, %v; want the home page on", def, err)
+	}
+	for v, want := range map[string]bool{"true": true, "1": true, "false": false, "0": false} {
+		env, err := config.LoadEnv(getenv(map[string]string{"DOOT_HOME_PAGE": v}))
+		if err != nil || env.HomePage != want {
+			t.Errorf("DOOT_HOME_PAGE=%q: HomePage=%v err=%v, want %v", v, env.HomePage, err, want)
+		}
+	}
+	for _, bad := range []string{"yes", "on", "TRUE", "maybe", "2"} {
+		if _, err := config.LoadEnv(getenv(map[string]string{"DOOT_HOME_PAGE": bad})); err == nil || !strings.Contains(err.Error(), "DOOT_HOME_PAGE") {
+			t.Errorf("DOOT_HOME_PAGE=%q: err = %v", bad, err)
+		}
+	}
+}

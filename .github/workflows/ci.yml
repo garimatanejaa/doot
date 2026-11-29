@@ -51,6 +51,42 @@ jobs:
             echo "compose accepted missing required settings"; exit 1
           fi
 
+  # The Next.js home page: type-check, build, embed, and run the Go tests against the real export.
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install (exact versions from the lockfile, no install scripts)
+        working-directory: web
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Type-check
+        working-directory: web
+        run: npm run typecheck
+
+      - name: Build and embed
+        working-directory: web
+        run: npm run build:embed
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Go tests against the real export
+        run: go test ./internal/web ./internal/a2aserver ./cmd/doot -race -count=1
+
+      - name: Known vulnerabilities in what ships (informational)
+        working-directory: web
+        continue-on-error: true
+        run: npm audit --omit=dev --audit-level=high
+
   image:
     needs: test
     runs-on: ubuntu-latest
@@ -107,6 +143,15 @@ jobs:
             | python3 -c 'import json,sys; c=json.load(sys.stdin); assert c["skills"] == [], c["skills"]; print("card ok")'
           code="$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8080/invoke)"
           [ "$code" = 401 ] || { echo "expected 401 without a token, got $code"; exit 1; }
+
+          # 5. The home page is the real Next.js export (not the fallback), with its assets and headers.
+          page="$(curl -fsS http://127.0.0.1:8080/)"
+          echo "$page" | grep -q "Ask my agent"
+          curl -sI http://127.0.0.1:8080/ | grep -qi "content-security-policy: default-src 'none'"
+          asset="$(echo "$page" | grep -o '/_next/static/[^"]*\.js' | head -1)"
+          [ -n "$asset" ] || { echo "no script asset found in the home page"; exit 1; }
+          [ "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:8080$asset")" = 200 ] || { echo "asset $asset not served"; exit 1; }
+          [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/secret)" = 404 ] || { echo "unknown path was not 404"; exit 1; }
           echo "image checks passed"
           docker rm -f doot-smoke >/dev/null
 
@@ -213,6 +258,15 @@ jobs:
             | python3 -c 'import json,sys; c=json.load(sys.stdin); assert c["skills"] == [], c["skills"]; print("card ok")'
           code="$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8080/invoke)"
           [ "$code" = 401 ] || { echo "expected 401 without a token, got $code"; exit 1; }
+
+          # 5. The home page is the real Next.js export (not the fallback), with its assets and headers.
+          page="$(curl -fsS http://127.0.0.1:8080/)"
+          echo "$page" | grep -q "Ask my agent"
+          curl -sI http://127.0.0.1:8080/ | grep -qi "content-security-policy: default-src 'none'"
+          asset="$(echo "$page" | grep -o '/_next/static/[^"]*\.js' | head -1)"
+          [ -n "$asset" ] || { echo "no script asset found in the home page"; exit 1; }
+          [ "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:8080$asset")" = 200 ] || { echo "asset $asset not served"; exit 1; }
+          [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/secret)" = 404 ] || { echo "unknown path was not 404"; exit 1; }
           echo "fly image checks passed"
           docker rm -f doot-fly-smoke >/dev/null
 
