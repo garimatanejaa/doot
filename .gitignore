@@ -1,0 +1,16 @@
+# binaries and build output
+/doot
+/bin/
+*.exe
+
+# local data and secrets
+*.db
+*.db-journal
+.env
+.env.*
+topics.yaml
+
+# editor and OS
+.DS_Store
+.idea/
+.vscode/

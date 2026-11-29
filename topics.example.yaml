@@ -1,0 +1,10 @@
+# Copy to topics.yaml and edit. Only topics listed here are reachable.
+topics:
+  - name: project-status
+    description: Current status of active projects
+    folder: testdata/notes/status
+    mode: auto
+  - name: decisions
+    description: Why we decided what we decided
+    folder: notes/decisions
+    mode: ask

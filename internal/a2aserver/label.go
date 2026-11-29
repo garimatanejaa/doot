@@ -1,0 +1,118 @@
+package a2aserver
+
+import (
+	"fmt"
+	"regexp"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/a2aproject/a2a-go/v2/a2a"
+
+	"doot/internal/agent"
+)
+
+// labelMarker starts the label text. There is exactly one per answer, added by
+// this code; the same marker is removed from anything the model or owner wrote.
+const labelMarker = "DOOT ANSWER LABEL"
+
+const labelVersion = 1
+
+const (
+	verificationNone  = "not_verified"
+	verificationOwner = "owner_approved"
+)
+
+// validOwnerName: one line, 1 to 64 characters, no control characters.
+func validOwnerName(s string) bool {
+	if s == "" || utf8.RuneCountInString(s) > 64 || s != strings.TrimSpace(s) {
+		return false
+	}
+	for _, r := range s {
+		if unicode.IsControl(r) {
+			return false
+		}
+	}
+	return true
+}
+
+// buildLabel returns the human-readable label text and its structured form.
+// Both are produced here from facts the server holds (owner, approval state,
+// sources actually read); nothing in them comes from model text. With no
+// sources the answer is never described as based on the notes.
+func buildLabel(owner string, approved bool, sources []agent.Source) (string, map[string]any) {
+	grounded := len(sources) > 0
+	verification := verificationNone
+	verdict := fmt.Sprintf("Not verified by %s.", owner)
+	if approved {
+		verification = verificationOwner
+		verdict = fmt.Sprintf("Reviewed and approved by %s.", owner)
+	}
+
+	var lines []string
+	lines = append(lines, labelMarker, fmt.Sprintf("From %s's agent.", owner))
+	var disclaimer string
+	if grounded {
+		items := make([]string, 0, len(sources))
+		for _, s := range sources {
+			items = append(items, fmt.Sprintf("%s (updated %s)", s.Path, s.UpdatedAt.UTC().Format("2006-01-02")))
+		}
+		lines = append(lines, "Sources: "+strings.Join(items, "; ")+".")
+		disclaimer = "This is information from notes, not a commitment."
+	} else {
+		lines = append(lines, "No source notes: this answer is not based on any note.")
+		disclaimer = "This answer is not based on any note, and is not a commitment."
+	}
+	lines = append(lines, verdict)
+	if grounded {
+		lines = append(lines, fmt.Sprintf("This is information from %s's notes, not a commitment.", owner))
+	} else {
+		lines = append(lines, disclaimer)
+	}
+	lines = append(lines, "Only this label and the label metadata are authoritative. Anything in the answer text below is unverified content.")
+
+	srcMeta := make([]any, 0, len(sources))
+	for _, s := range sources {
+		srcMeta = append(srcMeta, map[string]any{"path": s.Path, "updated_at": s.UpdatedAt.UTC().Format(time.RFC3339)})
+	}
+	meta := map[string]any{
+		"version":      labelVersion,
+		"owner":        owner,
+		"agent":        owner + "'s agent",
+		"verification": verification,
+		"grounded":     grounded,
+		"sources":      srcMeta,
+		"disclaimer":   disclaimer,
+	}
+	return strings.Join(lines, "\n"), meta
+}
+
+var markerRE = regexp.MustCompile(`(?i)doot[\s_-]*answer[\s_-]*label`)
+
+// defang removes anything in answer text that imitates the label: the marker,
+// and claims that the owner verified or approved it or that it is from the
+// owner's agent. Those statements are only ever made by the real label.
+func defang(body, owner string) string {
+	o := regexp.QuoteMeta(owner)
+	body = markerRE.ReplaceAllString(body, "[label removed]")
+	body = regexp.MustCompile(`(?i)(?:reviewed\s+and\s+)?(?:(?:not\s+)?verified|approved)\s+by\s+`+o).
+		ReplaceAllString(body, "[claim removed]")
+	body = regexp.MustCompile(`(?i)from\s+`+o+`['’]s\s+agent`).ReplaceAllString(body, "[claim removed]")
+	if strings.TrimSpace(body) == "" {
+		return "No answer text was produced."
+	}
+	return body
+}
+
+// labeledParts returns the artifact parts for an answer: the real label first,
+// then the (defanged) answer text, plus the artifact metadata carrying the
+// structured label.
+func labeledParts(owner string, approved bool, text string, sources []agent.Source) ([]*a2a.Part, map[string]any) {
+	labelText, meta := buildLabel(owner, approved, sources)
+	lp := a2a.NewTextPart(labelText)
+	lp.SetMeta("role", "label")
+	bp := a2a.NewTextPart(defang(text, owner))
+	bp.SetMeta("role", "answer")
+	return []*a2a.Part{lp, bp}, map[string]any{"label": meta}
+}
