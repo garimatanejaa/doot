@@ -1,0 +1,14 @@
+.git
+.claude
+.idea
+.vscode
+.DS_Store
+*.db
+*.db-journal
+topics.yaml
+.env
+.env.*
+deploy/.env
+deploy/topics.yaml
+docs
+*.md

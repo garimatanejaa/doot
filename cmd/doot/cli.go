@@ -20,11 +20,15 @@ const usage = `usage:
   doot caller list                           list callers
   doot caller revoke ID                      revoke a caller
   doot audit export [--format json|csv] [--since DATE] [--request ID]
-                                             write the audit trail to stdout`
+                                             write the audit trail to stdout
+  doot healthcheck                           exit 0 if the running service answers (for container health checks)`
 
 // runCLI runs one management command. Nothing here ever logs a token; the
 // only place a token is written is the add command's stdout, once.
 func runCLI(ctx context.Context, args []string, env config.Env, stdout, stderr io.Writer) error {
+	if len(args) > 0 && args[0] == "healthcheck" {
+		return healthcheck(ctx, args[1:], env, stdout, stderr)
+	}
 	if len(args) > 0 && args[0] == "audit" {
 		if len(args) < 2 || args[1] != "export" {
 			return fmt.Errorf("unknown audit subcommand\n%s", usage)
