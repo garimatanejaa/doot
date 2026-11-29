@@ -11,23 +11,33 @@ import (
 )
 
 // TestLiveSmoke asks the real model one question against testdata/notes/status.
-// It is skipped unless DOOT_LIVE_TEST=1 and ANTHROPIC_API_KEY are both set, so
+// It is skipped unless DOOT_LIVE_TEST=1 and the chosen provider's key are set, so
 // the normal test run never calls the network. It never prints the key.
 //
-//	DOOT_LIVE_TEST=1 go test ./internal/agent -run TestLiveSmoke -v -count=1
+//	Anthropic: ANTHROPIC_API_KEY=... DOOT_LIVE_TEST=1 go test ./internal/agent -run TestLiveSmoke -v -count=1
+//	Gemini:    GEMINI_API_KEY=... DOOT_MODEL_PROVIDER=gemini DOOT_LIVE_TEST=1 go test ./internal/agent -run TestLiveSmoke -v -count=1
+//
+// DOOT_MODEL can override the model name. The sample notes are public test data,
+// which is why this is safe to run on Gemini's free tier.
 func TestLiveSmoke(t *testing.T) {
 	if os.Getenv("DOOT_LIVE_TEST") != "1" {
 		t.Skip("set DOOT_LIVE_TEST=1 (and ANTHROPIC_API_KEY) to run the live smoke test")
 	}
-	key := os.Getenv("ANTHROPIC_API_KEY")
+	provider, keyVar := agent.ProviderAnthropic, "ANTHROPIC_API_KEY"
+	if os.Getenv("DOOT_MODEL_PROVIDER") == agent.ProviderGemini {
+		provider, keyVar = agent.ProviderGemini, "GEMINI_API_KEY"
+	}
+	key := os.Getenv(keyVar)
 	if key == "" {
-		t.Skip("ANTHROPIC_API_KEY is not set")
+		t.Skip(keyVar + " is not set")
 	}
 	folder, err := filepath.Abs(filepath.Join("..", "..", "testdata", "notes", "status"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	a, err := agent.New(agent.Options{
+		Provider:   provider,
+		Model:      os.Getenv("DOOT_MODEL"),
 		Topics:     map[string]string{"status": folder},
 		APIKey:     key,
 		MaxRetries: 2,

@@ -107,7 +107,13 @@ func runWith(ctx context.Context, env config.Env, ln, ownerLn net.Listener) erro
 	if err := checkTimeouts(agentTimeout, defaultTimeouts); err != nil {
 		return err
 	}
-	ag, err := agent.New(agent.Options{Topics: folders, APIKey: env.AnthropicKey, MaxRetries: 2, Timeout: agentTimeout})
+	if w := providerWarning(env.ModelProvider); w != "" {
+		slog.Warn(w)
+	}
+	ag, err := agent.New(agent.Options{
+		Provider: env.ModelProvider, Topics: folders, APIKey: env.ModelKey(), Model: env.Model,
+		MaxRetries: 2, Timeout: agentTimeout,
+	})
 	if err != nil {
 		return err
 	}
@@ -199,4 +205,14 @@ func askWithoutNotifier(topics []config.Topic, notifierConfigured bool) bool {
 		}
 	}
 	return false
+}
+
+// providerWarning is logged at startup for providers whose terms need care.
+// Google's free Gemini tier may use submitted content to improve its products
+// and have people review it, which does not suit real private notes.
+func providerWarning(provider string) string {
+	if provider == "gemini" {
+		return "Gemini is the model provider. On Google's free tier, questions and the notes the model reads may be used to improve Google products and reviewed by people. Use a paid key, or keep sensitive notes out, for real use."
+	}
+	return ""
 }
