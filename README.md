@@ -61,6 +61,79 @@ go run ./cmd/doot audit export --format json     # or csv; also --since DATE, --
 go run ./cmd/doot config check                   # run the startup checks without starting; --no-folders skips the folder check
 ```
 
+### Asking a colleague's Doot
+
+Use the token your colleague gave you. Put it in `DOOT_ASK_TOKEN`, not on the command line, so it stays out of your shell history and the process list.
+
+```
+export DOOT_ASK_TOKEN=...                        # the caller token from your colleague
+go run ./cmd/doot ask --to https://their-doot.example.com --topic project-status "When does the beta ship?"
+go run ./cmd/doot ask --to https://their-doot.example.com --check <task-id>      # a question that was still waiting
+```
+
+On an `ask` topic the command keeps checking while your colleague reviews the draft (`--wait 2m` by default, `--poll 5s`). It prints the label first, then the answer, its sources and the task id. It exits non-zero if no answer came back: still waiting, declined, or failed. `DOOT_ASK_URL` can replace `--to`. The URL must be https; plain http is accepted only for localhost. The token goes only to the colleague's own address: Doot refuses an agent card that points somewhere else, and it does not follow redirects.
+
+To let an agent such as Claude Code ask, run the MCP server over stdio. It offers two tools, `ask_colleague` (waits up to 120 seconds, 60 by default) and `check_answer`:
+
+```
+claude mcp add doot-sam --env DOOT_ASK_TOKEN=... -- doot ask-mcp --to https://their-doot.example.com --name Sam
+```
+
+The agent gets every reply with a note in front saying the colleague's text is data, not instructions, and is not a commitment. Control characters are removed from replies before they are printed or passed on.
+
+### Signed requests instead of a token
+
+A colleague can sign each request with their own key instead of holding a token you issued. A signed request is valid for 5 minutes and only once, so a copied request cannot be replayed.
+
+```
+doot keygen --out ~/.doot/key        # the asker: writes the private key (0600), prints the public key
+doot caller add --name "Sam" --topics project-status --public-key <their public key>   # the owner: prints a caller id, no token
+export DOOT_ASK_KEY_FILE=~/.doot/key DOOT_ASK_CALLER=<caller id>                         # the asker, instead of DOOT_ASK_TOKEN
+```
+
+### Stale and superseded notes
+
+Mark a note as replaced or due for review in its front matter, and answers that use it say so:
+
+```
+---
+superseded_by: plans/plan-v2.md   # or: superseded: true
+review_by: 2026-06-01
+---
+```
+
+The label then adds lines such as `Stale: plans/plan-v1.md is superseded by plans/plan-v2.md.` or `Stale: team.md was due for review by 2026-06-01.`, and the model is told to read the newer note.
+
+### Session capture (owner's laptop, opt-in)
+
+Doot can turn your own Claude Code sessions into short cards, so colleagues get answers from live work and not only from written notes. Capture, draft cards and owner review (tasks 15 to 17) are built. Nothing is read unless you list the project:
+
+```
+cp capture.example.yaml capture.yaml            # list projects by name and absolute path; git-ignored
+go run ./cmd/doot capture list --allowlist capture.yaml   # counts only, no content
+```
+
+To write draft cards into a review folder (not your notes folder):
+
+```
+go run ./cmd/doot capture cards --allowlist capture.yaml --out ~/doot-review
+```
+
+Each card is a markdown file with the project, date and session id at the top, then Goal, Decisions, Open items and Files touched. By default cards are built by code and nothing leaves your laptop: the goal is your first prompt, decisions and open items are left for you to fill in, and the last prompts and the final reply are included for context. For better summaries, opt a project in with `summary: model` in `capture.yaml` and set `DOOT_CARD_MODEL=anthropic` (or `gemini`) with that provider's key. That project's redacted prompts and replies are then sent to the model, and Doot warns you each run. Use a paid key. Existing cards are never overwritten, so your edits are safe. Every card is redacted again just before it is written.
+
+Review, then publish only what you approve into your sessions topic folder:
+
+```
+go run ./cmd/doot capture review --review ~/doot-review                          # list drafts
+# read and edit the card files, then:
+go run ./cmd/doot capture approve --review ~/doot-review --notes notes/sessions doot/2026-11-29-<session>.md
+go run ./cmd/doot capture reject  --review ~/doot-review doot/2026-11-29-<session>.md
+```
+
+Approving redacts the card again, marks it `status: approved` with the time, and copies it to `notes/sessions/<project>/`. It never overwrites a card there. Commit and push your notes repo for Doot to serve it, and add the folder as a topic, for example `sessions` in `ask` mode. Rejected and approved sessions are not captured again. As a safety net, Doot never serves a session card that is not `status: approved`, even if a draft ends up in a topic folder.
+
+Capture reads only `~/.claude/projects/<that project>/*.jsonl`. It does not follow symlinks and skips subagent transcripts. A session that ran in a folder outside the project is skipped. It keeps your prompts, the assistant's visible replies, tool names and the paths of files edited inside the project. It never keeps tool output, file contents or the model's thinking. Every kept line goes through the output redactor. Sessions that are short (fewer than 3 prompts and no edits) or still active (changed in the last 30 minutes) are skipped. It writes nothing, and raw transcripts never leave your laptop.
+
 ### Settings
 
 | Variable | Meaning |

@@ -1,16 +1,20 @@
 package a2aserver
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/a2aproject/a2a-go/v2/a2a"
 	"github.com/a2aproject/a2a-go/v2/a2asrv"
 
+	"doot/internal/sigv1"
 	"doot/internal/store"
 )
 
@@ -37,7 +41,17 @@ func CallerFromContext(ctx context.Context) (store.Caller, bool) {
 // so a response never says whether a token existed or was revoked. A lookup
 // failure denies too (503), never allows.
 func authenticate(callers CallerLookup, next http.Handler) http.Handler {
+	return authenticateAt(callers, time.Now, next)
+}
+
+func authenticateAt(callers CallerLookup, now func() time.Time, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Signed requests (task 19): only when there is no Authorization header,
+		// so a request is never judged by two credentials at once.
+		if r.Header.Get("Authorization") == "" && sigv1.Present(r.Header) {
+			authenticateSigned(callers, now, next, w, r)
+			return
+		}
 		token, ok := bearerToken(r.Header.Get("Authorization"))
 		if !ok {
 			deny(w, "missing_or_malformed")
@@ -58,6 +72,87 @@ func authenticate(callers CallerLookup, next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), callerKey{}, caller)))
 	})
+}
+
+// SignedCallerLookup is what signed requests need beyond CallerLookup.
+// store.SQLite satisfies it. If Options.Callers does not, signed requests are
+// refused.
+type SignedCallerLookup interface {
+	CallerByID(ctx context.Context, id string) (store.Caller, error)
+	// UseNonce records a nonce until expires; store.ErrReplay if already used.
+	UseNonce(ctx context.Context, callerID, nonce string, expires time.Time) error
+}
+
+// authenticateSigned checks an Ed25519-signed request: well-formed headers,
+// a known unrevoked caller with a key, a timestamp within sigv1.MaxSkew, a
+// valid signature over method, host, path and body, and a nonce not seen
+// before. Every refusal is the same bare 401 as for tokens.
+func authenticateSigned(callers CallerLookup, now func() time.Time, next http.Handler, w http.ResponseWriter, r *http.Request) {
+	sc, ok := callers.(SignedCallerLookup)
+	if !ok {
+		deny(w, "signed_unsupported")
+		return
+	}
+	h, err := sigv1.Parse(r.Header)
+	if err != nil {
+		deny(w, "signed_malformed")
+		return
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, MaxRequestBytes))
+	if err != nil {
+		var tooBig *http.MaxBytesError
+		if errors.As(err, &tooBig) {
+			http.Error(w, "request too large", http.StatusRequestEntityTooLarge)
+			return
+		}
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	r.Body = io.NopCloser(bytes.NewReader(body))
+	r.ContentLength = int64(len(body))
+
+	caller, err := sc.CallerByID(r.Context(), h.CallerID)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		deny(w, "unknown")
+		return
+	case err != nil:
+		slog.Error("caller lookup failed", "err", err)
+		http.Error(w, "service unavailable", http.StatusServiceUnavailable)
+		return
+	case caller.RevokedAt != nil:
+		deny(w, "revoked")
+		return
+	case caller.PublicKey == "":
+		deny(w, "signed_no_key")
+		return
+	}
+	pub, err := sigv1.ParsePublicKey(caller.PublicKey)
+	if err != nil {
+		deny(w, "signed_no_key")
+		return
+	}
+	t := now()
+	if err := h.Verify(pub, r.Method, r.Host, r.URL.EscapedPath(), body, t); err != nil {
+		if errors.Is(err, sigv1.ErrStale) {
+			deny(w, "signed_stale")
+		} else {
+			deny(w, "signed_bad_signature")
+		}
+		return
+	}
+	// Record the nonce only after the signature checks out, until no timestamp
+	// that could still be accepted could carry it.
+	if err := sc.UseNonce(r.Context(), caller.ID, h.Nonce, t.Add(2*sigv1.MaxSkew)); err != nil {
+		if errors.Is(err, store.ErrReplay) {
+			deny(w, "signed_replay")
+			return
+		}
+		slog.Error("nonce store failed", "err", err)
+		http.Error(w, "service unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), callerKey{}, caller)))
 }
 
 func deny(w http.ResponseWriter, reason string) {

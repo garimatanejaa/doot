@@ -12,6 +12,13 @@ type Note struct {
 	Path      string
 	Body      string
 	UpdatedAt time.Time
+	// Stale markers from the note's front matter (task 18):
+	//   superseded_by: newer.md   (relative to the topic folder)
+	//   superseded: true          (replaced, no newer note named)
+	//   review_by: 2026-06-01     (past this date the note is stale)
+	Superseded   bool
+	SupersededBy string    // empty if not given or not a valid path in the topic
+	ReviewBy     time.Time // zero if not given or not a valid date
 }
 
 // Reader reads notes from a topic folder. Read must reject paths that

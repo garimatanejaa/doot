@@ -33,7 +33,7 @@ func newAnthropicBackend(o Options) *anthropicBackend {
 	return b
 }
 
-func (b *anthropicBackend) start(question string, tools []toolDef) conversation {
+func (b *anthropicBackend) start(system, question string, tools []toolDef) conversation {
 	params := make([]anthropic.ToolUnionParam, 0, len(tools))
 	for _, t := range tools {
 		params = append(params, anthropic.ToolUnionParam{OfTool: &anthropic.ToolParam{
@@ -42,8 +42,12 @@ func (b *anthropicBackend) start(question string, tools []toolDef) conversation 
 			InputSchema: anthropic.ToolInputSchemaParam{Properties: t.Properties, Required: t.Required},
 		}})
 	}
+	if len(params) == 0 {
+		params = nil
+	}
 	return &anthropicConv{
 		b:        b,
+		system:   system,
 		tools:    params,
 		messages: []anthropic.MessageParam{anthropic.NewUserMessage(anthropic.NewTextBlock(question))},
 	}
@@ -51,6 +55,7 @@ func (b *anthropicBackend) start(question string, tools []toolDef) conversation 
 
 type anthropicConv struct {
 	b        *anthropicBackend
+	system   string
 	tools    []anthropic.ToolUnionParam
 	messages []anthropic.MessageParam
 }
@@ -66,7 +71,7 @@ func (c *anthropicConv) next(ctx context.Context, results []toolResult) (turn, e
 	msg, err := c.b.client.Messages.New(ctx, anthropic.MessageNewParams{
 		Model:     c.b.model,
 		MaxTokens: c.b.maxTokens,
-		System:    []anthropic.TextBlockParam{{Text: systemPrompt}},
+		System:    []anthropic.TextBlockParam{{Text: c.system}},
 		Messages:  c.messages,
 		Tools:     c.tools,
 	})

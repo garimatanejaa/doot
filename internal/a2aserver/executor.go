@@ -269,7 +269,8 @@ func (e *executor) Execute(ctx context.Context, ec *a2asrv.ExecutorContext) iter
 func toStoreSources(in []agent.Source) []store.Source {
 	out := make([]store.Source, 0, len(in))
 	for _, s := range in {
-		out = append(out, store.Source{Path: s.Path, UpdatedAt: s.UpdatedAt})
+		out = append(out, store.Source{Path: s.Path, UpdatedAt: s.UpdatedAt,
+			Superseded: s.Superseded, SupersededBy: s.SupersededBy, ReviewBy: s.ReviewBy})
 	}
 	return out
 }
