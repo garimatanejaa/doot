@@ -16,6 +16,8 @@ Do NOT run `git init`, `git add`, `git commit` or `git push`, and do not create 
 4. No commitments (dates, budgets, approvals) as final; return drafts for the owner.
 5. Every answer is labeled: from the owner's agent, source file, last-updated date, not verified by the owner.
 6. No secrets in code or logs; tokens stored hashed, API keys from environment variables.
+7. Every outgoing answer passes the output redactor (once built, task 8b); a redaction failure blocks the answer.
+8. Session capture (Phase 2) is opt-in per project, redacts before writing, and raw transcripts never leave the laptop; cards go live only after owner approval.
 
 ## Commands
 ```
