@@ -147,7 +147,7 @@ jobs:
           # 5. The home page is the real Next.js export (not the fallback), with its assets and headers.
           page="$(curl -fsS http://127.0.0.1:8080/)"
           echo "$page" | grep -q "Ask my agent"
-          curl -sI http://127.0.0.1:8080/ | grep -qi "content-security-policy: default-src 'none'"
+          grep -qi "content-security-policy: default-src 'none'" <<<"$(curl -sI http://127.0.0.1:8080/)"
           asset="$(echo "$page" | grep -o '/_next/static/[^"]*\.js' | head -1)"
           [ -n "$asset" ] || { echo "no script asset found in the home page"; exit 1; }
           [ "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:8080$asset")" = 200 ] || { echo "asset $asset not served"; exit 1; }
@@ -262,7 +262,7 @@ jobs:
           # 5. The home page is the real Next.js export (not the fallback), with its assets and headers.
           page="$(curl -fsS http://127.0.0.1:8080/)"
           echo "$page" | grep -q "Ask my agent"
-          curl -sI http://127.0.0.1:8080/ | grep -qi "content-security-policy: default-src 'none'"
+          grep -qi "content-security-policy: default-src 'none'" <<<"$(curl -sI http://127.0.0.1:8080/)"
           asset="$(echo "$page" | grep -o '/_next/static/[^"]*\.js' | head -1)"
           [ -n "$asset" ] || { echo "no script asset found in the home page"; exit 1; }
           [ "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:8080$asset")" = 200 ] || { echo "asset $asset not served"; exit 1; }
@@ -374,6 +374,9 @@ jobs:
             sleep 3
           done
           [ "$code" = 200 ] || { echo "agent card returned $code after the deploy"; exit 1; }
-          curl -fsS "$PUBLIC_URL/" | grep -q 'Ask my agent' || { echo "the home page is not the new site"; exit 1; }
+          # Read the whole page first: piping curl into grep -q under pipefail fails at
+          # random, because grep exits on the first match and curl then cannot write.
+          page="$(curl -fsS "$PUBLIC_URL/")" || { echo "the home page did not load"; exit 1; }
+          grep -q 'Ask my agent' <<<"$page" || { echo "the home page is not the new site"; exit 1; }
           [ "$(curl -s -o /dev/null -w '%{http_code}' -X POST "$PUBLIC_URL/invoke")" = 401 ] || { echo "/invoke did not refuse without a token"; exit 1; }
           echo "Live: $PUBLIC_URL"
