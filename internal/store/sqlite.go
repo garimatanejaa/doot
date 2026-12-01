@@ -128,6 +128,25 @@ func (s *SQLite) SchemaVersion(ctx context.Context) (int, error) {
 // AddCaller stores a new caller. tokenHash must be HashToken output; the
 // token itself never comes here. Topics are deduplicated and sorted.
 func (s *SQLite) AddCaller(ctx context.Context, name string, topics []string, tokenHash string) (Caller, error) {
+	return s.addCaller(ctx, name, topics, tokenHash, "")
+}
+
+// AddKeyCaller stores a caller who signs requests with an Ed25519 key
+// (task 19) instead of a bearer token. publicKey is the base64 of the raw
+// 32-byte key. The caller gets a random token hash whose token is never
+// known to anyone, so the bearer path cannot be used for them.
+func (s *SQLite) AddKeyCaller(ctx context.Context, name string, topics []string, publicKey string) (Caller, error) {
+	if len(publicKey) != 44 {
+		return Caller{}, errors.New("store: a public key is 44 base64 characters")
+	}
+	unknown, err := NewToken()
+	if err != nil {
+		return Caller{}, err
+	}
+	return s.addCaller(ctx, name, topics, HashToken(unknown), publicKey)
+}
+
+func (s *SQLite) addCaller(ctx context.Context, name string, topics []string, tokenHash, publicKey string) (Caller, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return Caller{}, errors.New("store: caller name is required")
@@ -147,6 +166,7 @@ func (s *SQLite) AddCaller(ctx context.Context, name string, topics []string, to
 		ID:        "c_" + hex.EncodeToString(idb),
 		Name:      name,
 		TokenHash: tokenHash,
+		PublicKey: publicKey,
 		CreatedAt: time.Now().UTC(),
 		Topics:    topics,
 	}
@@ -157,10 +177,10 @@ func (s *SQLite) AddCaller(ctx context.Context, name string, topics []string, to
 	}
 	defer tx.Rollback() //nolint:errcheck
 	if _, err := tx.ExecContext(ctx,
-		`INSERT INTO callers (id, name, token_hash, created_at) VALUES (?, ?, ?, ?)`,
-		c.ID, c.Name, c.TokenHash, c.CreatedAt.Format(time.RFC3339Nano)); err != nil {
+		`INSERT INTO callers (id, name, token_hash, public_key, created_at) VALUES (?, ?, ?, ?, ?)`,
+		c.ID, c.Name, c.TokenHash, nullable(c.PublicKey), c.CreatedAt.Format(time.RFC3339Nano)); err != nil {
 		if strings.Contains(err.Error(), "UNIQUE") {
-			return Caller{}, errors.New("store: that token is already in use")
+			return Caller{}, errors.New("store: that token or key is already in use")
 		}
 		return Caller{}, fmt.Errorf("store: add caller: %w", err)
 	}
@@ -213,7 +233,7 @@ func (s *SQLite) loadCallers(ctx context.Context) ([]Caller, error) {
 
 // queryCallers loads callers, optionally filtered by a WHERE clause on a single id.
 func (s *SQLite) queryCallers(ctx context.Context, id string) ([]Caller, error) {
-	q := `SELECT id, name, token_hash, created_at, revoked_at FROM callers`
+	q := `SELECT id, name, token_hash, COALESCE(public_key, ''), created_at, revoked_at FROM callers`
 	var args []any
 	if id != "" {
 		q += ` WHERE id = ?`
@@ -229,7 +249,7 @@ func (s *SQLite) queryCallers(ctx context.Context, id string) ([]Caller, error) 
 		var c Caller
 		var created string
 		var revoked sql.NullString
-		if err := rows.Scan(&c.ID, &c.Name, &c.TokenHash, &created, &revoked); err != nil {
+		if err := rows.Scan(&c.ID, &c.Name, &c.TokenHash, &c.PublicKey, &created, &revoked); err != nil {
 			return nil, fmt.Errorf("store: scan caller: %w", err)
 		}
 		if c.CreatedAt, err = time.Parse(time.RFC3339Nano, created); err != nil {
@@ -338,4 +358,33 @@ func (s *SQLite) CallerByID(ctx context.Context, id string) (Caller, error) {
 		return Caller{}, err
 	}
 	return callers[0], nil
+}
+
+func nullable(s string) any {
+	if s == "" {
+		return nil
+	}
+	return s
+}
+
+// ErrReplay means a signed request's nonce was already used.
+var ErrReplay = errors.New("store: nonce already used")
+
+// UseNonce records a signed request's nonce for callerID until expires. It
+// returns ErrReplay if the nonce was already recorded and has not expired.
+// Expired nonces are removed on the way.
+func (s *SQLite) UseNonce(ctx context.Context, callerID, nonce string, expires time.Time) error {
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM request_nonces WHERE expires_at < ?`, now); err != nil {
+		return fmt.Errorf("store: nonces: %w", err)
+	}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO request_nonces (caller_id, nonce, expires_at) VALUES (?, ?, ?)`,
+		callerID, nonce, expires.UTC().Format(time.RFC3339Nano))
+	if err != nil {
+		if strings.Contains(err.Error(), "UNIQUE") || strings.Contains(err.Error(), "PRIMARY KEY") {
+			return ErrReplay
+		}
+		return fmt.Errorf("store: nonces: %w", err)
+	}
+	return nil
 }

@@ -48,7 +48,7 @@ func newGeminiBackend(o Options) (*geminiBackend, error) {
 	return b, nil
 }
 
-func (b *geminiBackend) start(question string, tools []toolDef) conversation {
+func (b *geminiBackend) start(system, question string, tools []toolDef) conversation {
 	decls := make([]*genai.FunctionDeclaration, 0, len(tools))
 	for _, t := range tools {
 		schema := map[string]any{"type": "object", "properties": t.Properties}
@@ -57,13 +57,16 @@ func (b *geminiBackend) start(question string, tools []toolDef) conversation {
 		}
 		decls = append(decls, &genai.FunctionDeclaration{Name: t.Name, Description: t.Description, ParametersJsonSchema: schema})
 	}
+	config := &genai.GenerateContentConfig{
+		SystemInstruction: genai.NewContentFromText(system, genai.RoleUser),
+		MaxOutputTokens:   b.maxTokens,
+	}
+	if len(decls) > 0 {
+		config.Tools = []*genai.Tool{{FunctionDeclarations: decls}}
+	}
 	return &geminiConv{
-		b: b,
-		config: &genai.GenerateContentConfig{
-			SystemInstruction: genai.NewContentFromText(systemPrompt, genai.RoleUser),
-			Tools:             []*genai.Tool{{FunctionDeclarations: decls}},
-			MaxOutputTokens:   b.maxTokens,
-		},
+		b:        b,
+		config:   config,
 		contents: []*genai.Content{genai.NewContentFromText(question, genai.RoleUser)},
 	}
 }

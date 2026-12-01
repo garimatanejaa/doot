@@ -20,7 +20,8 @@ var _ a2aserver.Approvals = approvalsAdapter{}
 func (a approvalsAdapter) Submit(ctx context.Context, p a2aserver.Pending) error {
 	sources := make([]approval.Source, 0, len(p.Draft.Sources))
 	for _, s := range p.Draft.Sources {
-		sources = append(sources, approval.Source{Path: s.Path, UpdatedAt: s.UpdatedAt})
+		sources = append(sources, approval.Source{Path: s.Path, UpdatedAt: s.UpdatedAt,
+			Superseded: s.Superseded, SupersededBy: s.SupersededBy, ReviewBy: s.ReviewBy})
 	}
 	return a.q.Submit(ctx, approval.Item{
 		ID: string(p.TaskID), CallerID: p.CallerID, Topic: p.Topic, Question: p.Question,
@@ -45,7 +46,8 @@ func (a approvalsAdapter) Outcome(ctx context.Context, callerID string, taskID a
 		return a2aserver.Outcome{}, errors.New("approval: unknown state")
 	}
 	for _, s := range it.DraftSources {
-		out.Sources = append(out.Sources, agent.Source{Path: s.Path, UpdatedAt: s.UpdatedAt})
+		out.Sources = append(out.Sources, agent.Source{Path: s.Path, UpdatedAt: s.UpdatedAt,
+			Superseded: s.Superseded, SupersededBy: s.SupersededBy, ReviewBy: s.ReviewBy})
 	}
 	return out, nil
 }

@@ -9,6 +9,7 @@
 .env
 .env.*
 topics.yaml
+capture.yaml
 
 # editor and OS
 .DS_Store

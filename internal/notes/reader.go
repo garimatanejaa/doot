@@ -183,7 +183,12 @@ func (r *fsReader) Read(ctx context.Context, topic, relPath string) (Note, error
 	if len(data) > MaxReadBytes { // grew after Stat
 		return Note{}, ErrTooLarge
 	}
-	return Note{Path: rel, Body: string(data), UpdatedAt: info.ModTime()}, nil
+	if hiddenCard(data) { // an unapproved session card (task 17)
+		return Note{}, ErrNotFound
+	}
+	n := Note{Path: rel, Body: string(data), UpdatedAt: info.ModTime()}
+	n.Superseded, n.SupersededBy, n.ReviewBy = staleMarkers(data)
+	return n, nil
 }
 
 func (r *fsReader) List(ctx context.Context, topic string) ([]string, error) {
@@ -233,6 +238,10 @@ func (r *fsReader) List(ctx context.Context, topic string) ([]string, error) {
 				return nil
 			}
 		} else if !d.Type().IsRegular() {
+			return nil
+		}
+		target, err := resolve(root, rel)
+		if err != nil || hiddenFile(root, target) {
 			return nil
 		}
 		out = append(out, rel)
