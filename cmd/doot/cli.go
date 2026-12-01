@@ -11,18 +11,33 @@ import (
 	"time"
 
 	"doot/internal/config"
+	"doot/internal/sigv1"
 	"doot/internal/store"
 )
 
 const usage = `usage:
   doot                                       run the service
-  doot caller add --name NAME --topics a,b   add a caller; prints their token once
+  doot caller add --name NAME --topics a,b [--public-key KEY]
+                                             add a caller; prints their token once (or registers their key)
   doot caller list                           list callers
   doot caller revoke ID                      revoke a caller
   doot audit export [--format json|csv] [--since DATE] [--request ID]
                                              write the audit trail to stdout
   doot config check [--no-folders]           run the startup checks without starting; prints no secret values
-  doot healthcheck                           exit 0 if the running service answers (for container health checks)`
+  doot healthcheck                           exit 0 if the running service answers (for container health checks)
+  doot ask --to URL --topic TOPIC "question" [--wait 2m]
+                                             ask a colleague's Doot (token in DOOT_ASK_TOKEN); waits for review
+  doot ask --to URL --check TASK_ID          check a question that was still waiting
+  doot keygen --out FILE                     make a key pair for signed requests (DOOT_ASK_KEY_FILE, DOOT_ASK_CALLER)
+  doot ask-mcp --to URL [--name NAME]        serve ask_colleague and check_answer as MCP tools over stdio
+  doot capture list --allowlist FILE [--transcripts DIR] [--since DATE]
+                                             list sessions of allowlisted projects that would become cards (counts only)
+  doot capture cards --allowlist FILE --out DIR [--transcripts DIR] [--since DATE]
+                                             write a draft card per session into the review folder DIR
+  doot capture review --review DIR           list draft cards waiting for review
+  doot capture approve --review DIR --notes SESSIONS_DIR FILE...
+                                             publish approved cards into the sessions topic folder
+  doot capture reject --review DIR FILE...   drop draft cards (they are not captured again)`
 
 // runCLI runs one management command. Nothing here ever logs a token; the
 // only place a token is written is the add command's stdout, once.
@@ -63,6 +78,7 @@ func callerAdd(ctx context.Context, args []string, env config.Env, stdout, stder
 	fs := newFlags("caller add", stderr)
 	name := fs.String("name", "", "caller's name")
 	topicsFlag := fs.String("topics", "", "comma-separated topics the caller may ask about")
+	pubKey := fs.String("public-key", "", "register the caller's Ed25519 public key (from doot keygen) instead of issuing a token")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -88,6 +104,21 @@ func callerAdd(ctx context.Context, args []string, env config.Env, stdout, stder
 	}
 	defer s.Close()
 
+	if *pubKey != "" {
+		pub, err := sigv1.ParsePublicKey(*pubKey)
+		if err != nil {
+			return err
+		}
+		c, err := s.AddKeyCaller(ctx, *name, topics, sigv1.EncodePublicKey(pub))
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(stdout, "caller added: %s (%s)\n", c.ID, c.Name)
+		fmt.Fprintf(stdout, "topics: %s\n", strings.Join(c.Topics, ","))
+		fmt.Fprintln(stdout, "auth: signed requests with their key; no token was issued.")
+		fmt.Fprintf(stdout, "Give them the caller id %s.\n", c.ID)
+		return nil
+	}
 	token, err := store.NewToken()
 	if err != nil {
 		return err
@@ -125,13 +156,17 @@ func callerList(ctx context.Context, args []string, env config.Env, stdout, stde
 		return nil
 	}
 	w := tabwriter.NewWriter(stdout, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(w, "ID\tNAME\tTOPICS\tSTATUS\tCREATED")
+	fmt.Fprintln(w, "ID\tNAME\tTOPICS\tAUTH\tSTATUS\tCREATED")
 	for _, c := range callers {
 		status := "active"
 		if c.RevokedAt != nil {
 			status = "revoked " + c.RevokedAt.UTC().Format(time.RFC3339)
 		}
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", c.ID, c.Name, strings.Join(c.Topics, ","), status, c.CreatedAt.UTC().Format(time.RFC3339))
+		auth := "token"
+		if c.PublicKey != "" {
+			auth = "key"
+		}
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", c.ID, c.Name, strings.Join(c.Topics, ","), auth, status, c.CreatedAt.UTC().Format(time.RFC3339))
 	}
 	return w.Flush()
 }

@@ -53,8 +53,11 @@ const MaxFinalTextRunes = 8000
 
 // Source is a note a draft was drawn from.
 type Source struct {
-	Path      string
-	UpdatedAt time.Time
+	Path         string
+	UpdatedAt    time.Time
+	Superseded   bool
+	SupersededBy string
+	ReviewBy     time.Time
 }
 
 // Item is one drafted answer and the owner's decision about it. ID is the
