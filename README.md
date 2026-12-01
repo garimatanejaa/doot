@@ -22,10 +22,11 @@ Every answer is labeled by the server (from the owner's agent, the source files 
 - **No commitments.** Dates, budgets and approvals are drafts for the owner.
 - **Labels are added in code,** not by the model, and look-alike labels in answer text are removed.
 - **Secrets stay out of code and logs.** Caller tokens are stored as hashes. API keys come from the environment.
+- **Every outgoing answer is scrubbed.** Cloud and API keys, bearer tokens and Authorization values, private key blocks, JWTs and Luhn-valid card numbers become `[redacted:<rule>]`, also in owner-approved and edited answers and in the label metadata. If the scrub fails, nothing is sent. It is a last layer: still keep secrets out of shared notes.
 
 ## Status
 
-Phase 1 backend, tasks 1 to 11 of 13 done (see `docs/TASKS.md`): the notes reader, topic config, A2A server and agent card, caller tokens, policy gate, labeling, owner approval page, notifications and the audit log. Deployment files are written but not yet run on a real host (12); a trial with a real colleague is still to do (13).
+Phase 1 backend, tasks 1 to 11 of 13 and 8b done (see `docs/TASKS.md`): the notes reader, topic config, A2A server and agent card, caller tokens, policy gate, labeling, the output redactor, owner approval page, notifications and the audit log. Deployment files are written but not yet run on a real host (12); a trial with a real colleague is still to do (13).
 
 The tests use fakes. The service has not yet been run against the live model or a real colleague's agent; the optional live check is described below.
 
@@ -77,6 +78,7 @@ go run ./cmd/doot audit export --format json     # or csv; also --since DATE, --
 | `DOOT_RATE_PER_HOUR` | New questions per caller per hour, default 30. |
 | `DOOT_NOTIFY_URL` | Optional webhook that pings the owner when a request is waiting (https, or http for localhost). |
 | `DOOT_NOTIFY_FORMAT`, `DOOT_NOTIFY_DETAILS` | `text` or `json`; add asker and topic to the ping. |
+| `DOOT_NOTIFY_CONTENT` | `true` adds the question and draft (redacted, shortened) to single-request pings. Off by default: whoever can read the notification channel (on a free ntfy.sh topic, anyone who knows its name) can then read note content. |
 
 ## The home page
 

@@ -124,10 +124,13 @@ func runWith(ctx context.Context, env config.Env, ln, ownerLn net.Listener) erro
 	if env.NotifyURL != "" {
 		notifier, err := approval.NewWebhookNotifier(approval.NotifierOptions{
 			URL: env.NotifyURL, OwnerURL: env.OwnerURL, Format: env.NotifyFormat,
-			Details: env.NotifyDetails, Callers: db,
+			Details: env.NotifyDetails, Content: env.NotifyContent, Callers: db,
 		})
 		if err != nil {
 			return err
+		}
+		if env.NotifyContent {
+			slog.Warn("DOOT_NOTIFY_CONTENT is on: approval pings carry the question and draft (redacted and shortened); anyone who can read the notification channel can read them")
 		}
 		defer notifier.Close()
 		queue.SetNotifier(notifier)

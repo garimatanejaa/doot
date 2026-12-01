@@ -202,17 +202,18 @@ func TestOwnerTokenIsRedacted(t *testing.T) {
 
 func TestNotificationSettings(t *testing.T) {
 	def, err := config.LoadEnv(getenv(nil))
-	if err != nil || def.NotifyURL != "" || def.NotifyFormat != "text" || def.NotifyDetails {
+	if err != nil || def.NotifyURL != "" || def.NotifyFormat != "text" || def.NotifyDetails || def.NotifyContent {
 		t.Fatalf("defaults = %+v, %v", def, err)
 	}
 	env, err := config.LoadEnv(getenv(map[string]string{
 		"DOOT_NOTIFY_URL": "https://ntfy.example.com/my-topic", "DOOT_NOTIFY_FORMAT": "json",
 		"DOOT_NOTIFY_DETAILS": "true", "DOOT_OWNER_URL": "https://owner.example.com/",
+		"DOOT_NOTIFY_CONTENT": "true",
 	}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if env.NotifyURL != "https://ntfy.example.com/my-topic" || env.NotifyFormat != "json" || !env.NotifyDetails ||
+	if env.NotifyURL != "https://ntfy.example.com/my-topic" || env.NotifyFormat != "json" || !env.NotifyDetails || !env.NotifyContent ||
 		env.OwnerURL != "https://owner.example.com" {
 		t.Fatalf("env = %+v", env)
 	}
@@ -241,6 +242,7 @@ func TestNotificationValidationNeverEchoesTheURL(t *testing.T) {
 		"not a url":         {"DOOT_NOTIFY_URL": "SECRETKEY"},
 		"bad format":        {"DOOT_NOTIFY_URL": "https://h.example.com/SECRETKEY", "DOOT_NOTIFY_FORMAT": "xml"},
 		"bad details":       {"DOOT_NOTIFY_URL": "https://h.example.com/SECRETKEY", "DOOT_NOTIFY_DETAILS": "maybe"},
+		"bad content":       {"DOOT_NOTIFY_URL": "https://h.example.com/SECRETKEY", "DOOT_NOTIFY_CONTENT": "maybe"},
 		"bad owner url":     {"DOOT_NOTIFY_URL": "https://h.example.com/SECRETKEY", "DOOT_OWNER_URL": "ftp://x"},
 	} {
 		_, err := config.LoadEnv(getenv(vars))
@@ -366,5 +368,13 @@ func TestHomePageSetting(t *testing.T) {
 		if _, err := config.LoadEnv(getenv(map[string]string{"DOOT_HOME_PAGE": bad})); err == nil || !strings.Contains(err.Error(), "DOOT_HOME_PAGE") {
 			t.Errorf("DOOT_HOME_PAGE=%q: err = %v", bad, err)
 		}
+	}
+}
+
+// Content without a notification URL is a mistake, not a silent no-op.
+func TestNotifyContentNeedsAURL(t *testing.T) {
+	_, err := config.LoadEnv(getenv(map[string]string{"DOOT_NOTIFY_CONTENT": "true"}))
+	if err == nil || !strings.Contains(err.Error(), "DOOT_NOTIFY_URL") {
+		t.Fatalf("err = %v", err)
 	}
 }
