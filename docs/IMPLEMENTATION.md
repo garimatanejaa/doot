@@ -12,6 +12,8 @@ One Go service per person that answers questions from a shareable notes folder o
 4. No commitments. Dates, budgets and approvals are returned as drafts for the owner.
 5. Every answer is labeled: from the owner's agent, source file, last-updated date, not verified by the owner.
 6. No secrets in code or logs. Store token hashes only; API keys come from environment variables.
+7. Every outgoing answer passes the output redactor (`internal/redact`), including approved and edited ones. If redaction fails, nothing is sent.
+8. Session capture is opt-in per project, redacts before writing, and raw transcripts never leave the owner's laptop. Cards reach callers only after the owner approves them.
 
 ## Layout
 | Package | Owns | Depends on |
@@ -24,6 +26,8 @@ One Go service per person that answers questions from a shareable notes folder o
 | internal/a2aserver | A2A executor, agent card, auth middleware | policy, agent, store |
 | internal/approval | Approval queue, page, notifier | store |
 | internal/store | SQLite, migrations, audit writes | none |
+| internal/redact | Output redactor: scrubs secrets from every outgoing answer (task 8b) | none |
+| internal/capture | Phase 2: session capture and cards on the owner's laptop (tasks 15 to 17) | redact |
 | internal/web | Embedded public home page (static files, served at `/` and `/_next/`) | none |
 
 The home page source is the Next.js project in `web/` (`npm run build:embed` puts the build into `internal/web/dist`; Docker and CI build it fresh). It is generic by rule: it must hold nothing about an owner, load nothing from other origins, and keep its dependencies minimal and pinned. See `web/README.md`.
@@ -41,6 +45,10 @@ Model providers: `DOOT_MODEL_PROVIDER` is `anthropic` (default, needs `ANTHROPIC
 Labeling (task 8): every completed answer is an artifact of two parts, the label first (added in code, never by the model) and the answer text second, with the structured label in `artifact.metadata["label"]` (version, owner, verification `not_verified` or `owner_approved`, grounded, sources with `updated_at`, disclaimer). Look-alike labels and "verified or approved by <owner>" claims in answer text are removed. With no sources the label says the answer is not based on any note.
 
 Limits: 1 MiB request body, 2000-character question, per-caller new-question rate limit (429 with Retry-After), tasks expire after 24h idle and each caller holds at most 100 (oldest finished task is evicted; open tasks are not), and one answer has a 90s deadline that must stay at least 5s under the server write timeout (checked at startup).
+
+Output redactor (task 8b, planned): `redact.Scrub(text) (clean string, rules []string, err error)` is the single exit gate. Rules: cloud and API keys (AWS, GitHub, Anthropic, Google, Stripe, Slack and similar prefixes), `Bearer` tokens and `Authorization` values, PEM private key blocks (whole block), JWTs (three base64url parts), and card numbers (13 to 19 digits, spaces or dashes allowed, only when the Luhn check passes). Each match becomes `[redacted:<rule>]`. It runs in `a2aserver` after the label is added and before anything is stored as delivered or sent, on every path: auto answers, approved drafts and owner-edited text, and any artifact metadata. The audit log gets rule names and counts, never the matched text. It fails closed: if it errors, the answer is not sent and the task fails. It is a last layer, not a replacement for the read-only notes rule; do not rely on it to make unsafe notes shareable.
+
+Session cards (tasks 15 to 17, planned): the owner opts in per project on an allowlist; nothing outside it is read. Capture runs on the owner's laptop, summarizes each non-trivial session into a short card, runs `redact.Scrub` before writing, and puts it in a review folder. Only cards the owner approves are moved into the notes repo, so callers see them through the normal topic policy (`sessions` topic, default `ask`). Raw transcripts never leave the laptop and are never served. This gives answers from live work, not only written notes, without giving anyone access to a session.
 
 Import downward only. Nothing imports cmd/doot. The Go interfaces are in each package's main file; do not change a signature without updating this doc.
 
