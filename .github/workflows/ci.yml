@@ -316,6 +316,13 @@ jobs:
       group: deploy-fly
       cancel-in-progress: false
     steps:
+      # The checkout and Go are only for the settings check below.
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
       - uses: superfly/flyctl-actions/setup-flyctl@master
 
       - name: Write the Fly settings
@@ -335,6 +342,14 @@ jobs:
           printf '%s' "$url" | grep -Eq '^https://[a-z0-9.-]+$' || { echo "Could not read a valid DOOT_PUBLIC_URL from FLY_TOML."; exit 1; }
           echo "FLY_APP=$app" >> "$GITHUB_ENV"
           echo "PUBLIC_URL=$url" >> "$GITHUB_ENV"
+
+      # Run Doot's startup checks on these settings before touching the live app, so a
+      # setting Doot would refuse (for example a stale FLY_TOML) fails here instead of
+      # taking the site down. Uses the secret names on Fly, never their values.
+      - name: Check the settings before deploying
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        run: bash deploy/fly/check-config.sh "$RUNNER_TEMP/fly/fly.toml" "$RUNNER_TEMP/fly/topics.yaml"
 
       # The image built and tested earlier in this same run, by its exact commit tag.
       # fly resolves [[files]] paths from the folder it runs in, so run where topics.yaml is.

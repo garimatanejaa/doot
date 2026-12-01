@@ -35,6 +35,15 @@ func main() {
 	defer stop()
 
 	env, err := config.LoadEnv(os.Getenv)
+	// config check reports a bad environment itself, as a check result rather
+	// than a failed start.
+	if len(os.Args) > 2 && os.Args[1] == "config" && os.Args[2] == "check" {
+		if err := configCheck(os.Args[3:], env, err, os.Stdout, os.Stderr); err != nil {
+			fmt.Fprintln(os.Stderr, "doot config check failed:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if err != nil {
 		fail(err)
 	}

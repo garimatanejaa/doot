@@ -58,6 +58,7 @@ go run ./cmd/doot caller add --name "Colleague" --topics project-status,decision
 go run ./cmd/doot caller list
 go run ./cmd/doot caller revoke <id>
 go run ./cmd/doot audit export --format json     # or csv; also --since DATE, --request ID
+go run ./cmd/doot config check                   # run the startup checks without starting; --no-folders skips the folder check
 ```
 
 ### Settings
