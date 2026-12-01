@@ -59,6 +59,7 @@ Every change to Doot is recorded here, newest first. The format follows [Keep a 
 - README rewritten: About, how it stays safe, status, setup, settings table, Gemini privacy note.
 
 ### Fixed
+- CI's live-site check after a Fly deploy no longer fails at random. It piped `curl` into `grep -q` with `pipefail` on: `grep` stops reading at the first match, `curl` then cannot write the rest (`curl: (23)`), and the whole check reported "the home page is not the new site" although the deploy was fine (run 46738240971). The page is now read in full before it is searched; the two header checks in the image jobs got the same fix.
 - `fly deploy` failed with `could not read file topics.yaml` when run from the repository root: Fly resolves the `[[files]]` path from the folder it runs in, not from the config file's folder. The deploy commands in the docs now run from `deploy/fly`.
 - `deploy/notes-sync/sync.sh` reported "notes synced" after a failed clone or fetch when running in its normal loop (the shell's exit-on-error is off inside an `if`, so the failure was ignored). Every step now reports failure explicitly, the log says "notes sync failed; keeping the last copy", and the loop mode has regression tests (`SYNC_LOOPS=n` runs n rounds for testing).
 - The CI check of the Fly image failed because git refused to read the stand-in notes repository, which belonged to the runner's user and not the container's. The test repository now belongs to uid 65532.
