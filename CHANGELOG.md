@@ -6,6 +6,19 @@ Every change to Doot is recorded here, newest first. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Security
+- **Output redactor (task 8b, `internal/redact`).** Every answer an asker receives is now scrubbed just before it is recorded as delivered and sent: auto answers, drafts the owner approves, owner-edited text, the label text and the label metadata. Cloud and API keys (AWS, GitHub, Anthropic, OpenAI, Google, Stripe, Slack tokens and webhooks), `Bearer` tokens and `Authorization` values, whole PEM private key blocks, JWTs and card numbers (13 to 19 digits, spaces or dashes allowed, only when the Luhn check passes) become `[redacted:<rule>]`. Order numbers, UUIDs, phone numbers, dates and Luhn-invalid numbers are left alone. Why: a secret pasted into a shared note could otherwise reach a colleague's agent. It is a last layer; keep secrets out of shared notes.
+- **The redactor fails closed.** If it cannot scrub an answer (invalid UTF-8, over 1 MiB, an internal error, metadata of an unknown type) nothing is sent and the task fails with the usual generic message; the audit trail records `failed` with reason `redaction_failed`. This applies to owner-approved answers too.
+- The audit trail records only rule names and counts (`"redactions":{"jwt":1}` on the `delivered` event), never the matched text, and source paths in the `drafted` event are scrubbed as well. A warning with the same counts is logged.
+
+### Added
+- `DOOT_NOTIFY_CONTENT=true`: approval pings can now carry the question and the draft, so the owner can read a request on their phone without opening the owner page. Off by default. Only single-request pings get it (digests stay a count), only in the message body, after the output redactor (unreadable text becomes `[hidden]`), with control characters and `@`-mentions removed, cut to 300 and 1200 characters. Doot warns at startup when it is on, because whoever can read the channel can read the content; on a free ntfy.sh topic that is anyone who knows the topic name.
+
+### Changed
+- **Task 12 ticked (deploy), with a mock colleague.** `doot-app` runs on Fly (Singapore, Gemini, sample notes). From outside, a separate caller using the A2A Go SDK got the public card with no skills, a 401 without a token, a labeled auto answer, and an ask-mode answer the owner edited and approved (`owner_approved`). It is not truly always-on: the Fly account is a trial without a card, so the machine stops 5 minutes after each start and wakes on the next request, and waiting approvals are lost when it stops. Approval pings are on: an ask-mode question from the mock colleague sent an ntfy ping titled "Doot: approval needed" with a link to the owner page. A real colleague has not tried it yet (task 13).
+- Fly config (`deploy/fly/fly.toml`) now sets `DOOT_OWNER_URL=http://127.0.0.1:8081`. Without it, setting `DOOT_NOTIFY_URL` on Fly made Doot refuse to start, because the owner page listens on `[::]:8081` (not loopback) and the notification link has no address to point to. `docs/DEPLOY-FLY.md` now shows how to set the notify URL as a secret.
+- `requests.final_text` now always holds the text actually delivered (after redaction), including for owner-approved and edited answers. The raw draft stays in `draft_text` for the owner's review and is never sent.
+
 ### Docs
 - **Plan: output redactor and live session context** (branch `plan/redactor-and-session-cards`, nothing built yet). Added task 8b (scrub keys, tokens, private key blocks, JWTs and Luhn-valid card numbers from every outgoing answer, fail closed) and Phase 2 tasks 14 to 19: `doot ask` client with an MCP tool, opt-in session capture, redacted session cards, owner review before publish, stale markers, signed requests. Added hard rules 7 and 8 to `CLAUDE.md` and `docs/IMPLEMENTATION.md`, and the `internal/redact` and `internal/capture` rows to the layout. Idea borrowed from Razorpay's Hive write-up.
 

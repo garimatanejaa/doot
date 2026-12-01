@@ -27,6 +27,7 @@ type Env struct {
 	OwnerURL      string // DOOT_OWNER_URL, where the owner reaches the page (for links in pings)
 	NotifyFormat  string // DOOT_NOTIFY_FORMAT, "text" (default) or "json"
 	NotifyDetails bool   // DOOT_NOTIFY_DETAILS, add asker and topic to pings
+	NotifyContent bool   // DOOT_NOTIFY_CONTENT, add the (redacted, shortened) question and draft to pings
 
 	// NotifyURL is DOOT_NOTIFY_URL, the webhook that pings the owner. A secret:
 	// webhook URLs carry their key. Empty means no pings.
@@ -239,6 +240,16 @@ func (e *Env) loadNotify(getenv func(string) string) error {
 		e.NotifyDetails = true
 	default:
 		return errors.New("config: DOOT_NOTIFY_DETAILS must be true or false")
+	}
+	switch getenv("DOOT_NOTIFY_CONTENT") {
+	case "", "0", "false":
+	case "1", "true":
+		if e.NotifyURL == "" {
+			return errors.New("config: DOOT_NOTIFY_CONTENT needs DOOT_NOTIFY_URL")
+		}
+		e.NotifyContent = true
+	default:
+		return errors.New("config: DOOT_NOTIFY_CONTENT must be true or false")
 	}
 	if v := getenv("DOOT_OWNER_URL"); v != "" {
 		u, err := url.Parse(v)

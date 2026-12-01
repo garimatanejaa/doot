@@ -11,6 +11,7 @@ import (
 	"github.com/a2aproject/a2a-go/v2/a2a"
 
 	"doot/internal/agent"
+	"doot/internal/redact"
 )
 
 // labelMarker starts the label text. There is exactly one per answer, added by
@@ -107,12 +108,32 @@ func defang(body, owner string) string {
 
 // labeledParts returns the artifact parts for an answer: the real label first,
 // then the (defanged) answer text, plus the artifact metadata carrying the
-// structured label.
-func labeledParts(owner string, approved bool, text string, sources []agent.Source) ([]*a2a.Part, map[string]any) {
-	labelText, meta := buildLabel(owner, approved, sources)
+// structured label. Everything the asker will see, label text, answer text and
+// metadata, then passes the output redactor (hard rule 7); matched holds one
+// rule name per replacement. If the redactor fails, nothing is returned and the
+// answer must not be sent.
+func labeledParts(owner string, approved bool, text string, sources []agent.Source) (parts []*a2a.Part, meta map[string]any, matched []string, err error) {
+	labelText, labelMeta := buildLabel(owner, approved, sources)
+	labelText, m1, err := redact.Scrub(labelText)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	body, m2, err := redact.Scrub(defang(text, owner))
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	cleanMeta, m3, err := redact.ScrubValue(map[string]any{"label": labelMeta})
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	meta, ok := cleanMeta.(map[string]any)
+	if !ok {
+		return nil, nil, nil, redact.ErrScrub
+	}
 	lp := a2a.NewTextPart(labelText)
 	lp.SetMeta("role", "label")
-	bp := a2a.NewTextPart(defang(text, owner))
+	bp := a2a.NewTextPart(body)
 	bp.SetMeta("role", "answer")
-	return []*a2a.Part{lp, bp}, map[string]any{"label": meta}
+	matched = append(append(append(matched, m1...), m2...), m3...)
+	return []*a2a.Part{lp, bp}, meta, matched, nil
 }
