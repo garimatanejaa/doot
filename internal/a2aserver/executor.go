@@ -12,6 +12,7 @@ import (
 
 	"doot/internal/agent"
 	"doot/internal/policy"
+	"doot/internal/redact"
 	"doot/internal/store"
 )
 
@@ -26,6 +27,12 @@ const (
 	waitingText = "Waiting for the owner's approval."
 	retryText   = "The answer could not be delivered just now. Ask again for an update shortly."
 	doneText    = "Answer ready."
+)
+
+// Failure reason codes recorded in the audit trail.
+const (
+	reasonAudit     = "audit_unavailable"
+	reasonRedaction = "redaction_failed"
 )
 
 // AuditLog records every request and each step it goes through. *store.SQLite
@@ -97,28 +104,42 @@ func (e *executor) Execute(ctx context.Context, ec *a2asrv.ExecutorContext) iter
 			}
 		}
 		// complete is the only way a task reaches the completed state. It attaches the
-		// label (built here, not by the model) and records the delivery first. If the
-		// record cannot be written the answer is not sent. mutate adds request fields
-		// to that record.
-		complete := func(text string, sources []agent.Source, approved bool, mutate func(*store.Request)) bool {
-			parts, meta := labeledParts(e.owner, approved, text, sources)
-			if mutate != nil {
-				inner := mutate
-				body := parts[1].Text()
-				mutate = func(r *store.Request) { inner(r); r.FinalText = body }
+		// label (built here, not by the model), runs the output redactor over
+		// everything the asker will see, and records the delivery first. It returns
+		// "" once the answer is sent, or a failure reason: reasonRedaction if the
+		// redactor failed, reasonAudit if the record could not be written. In both
+		// cases nothing is sent. mutate adds request fields to that record.
+		complete := func(text string, sources []agent.Source, approved bool, mutate func(*store.Request)) string {
+			parts, meta, matched, err := labeledParts(e.owner, approved, text, sources)
+			if err != nil {
+				slog.Error("output redaction failed; answer not sent", "err", err)
+				return reasonRedaction
 			}
-			if !rec(store.EventDelivered, `{"state":"completed"}`, mutate) {
-				return false
+			body := parts[1].Text()
+			inner := mutate
+			mutate = func(r *store.Request) {
+				if inner != nil {
+					inner(r)
+				}
+				r.FinalText = body
+			}
+			counts := redact.Count(matched)
+			if len(counts) > 0 {
+				// Rule names and counts only, never the matched text.
+				slog.Warn("output redactor replaced content", "rules", counts)
+			}
+			if !rec(store.EventDelivered, deliveredDetail(counts), mutate) {
+				return reasonAudit
 			}
 			if !start() {
-				return true
+				return ""
 			}
 			art := a2a.NewArtifactEvent(ec, parts...)
 			art.Artifact.Metadata = meta
 			if emit(art) {
 				finish(a2a.TaskStateCompleted, doneText)
 			}
-			return true
+			return ""
 		}
 
 		// Identity comes only from authentication, never from the message.
@@ -139,9 +160,14 @@ func (e *executor) Execute(ctx context.Context, ec *a2asrv.ExecutorContext) iter
 				finish(a2a.TaskStateRejected, refusalText)
 			case out.State == OutcomeApproved:
 				// The owner's decision is final, so an audit failure must not fail the
-				// task: leave it open so the asker can collect again.
-				if !complete(out.Text, out.Sources, true, nil) {
+				// task: leave it open so the asker can collect again. A redactor
+				// failure is not transient: the task fails and nothing is sent.
+				switch reason := complete(out.Text, out.Sources, true, nil); reason {
+				case "":
+				case reasonAudit:
 					finish(a2a.TaskStateInputRequired, retryText)
+				default:
+					fail(reason)
 				}
 			case out.State == OutcomeRejected:
 				rec(store.EventDelivered, `{"state":"rejected"}`, nil)
@@ -206,8 +232,8 @@ func (e *executor) Execute(ctx context.Context, ec *a2asrv.ExecutorContext) iter
 			if !ok {
 				return
 			}
-			if !complete(ans.Text, ans.Sources, false, state(store.StateCompleted)) {
-				fail("audit_unavailable")
+			if reason := complete(ans.Text, ans.Sources, false, state(store.StateCompleted)); reason != "" {
+				fail(reason)
 			}
 
 		case policy.ModeAsk:
@@ -248,11 +274,34 @@ func toStoreSources(in []agent.Source) []store.Source {
 	return out
 }
 
-// draftedDetail is the audit detail for a draft: which notes it used, not its text.
+// draftedDetail is the audit detail for a draft: which notes it used, not its
+// text. Paths pass the output redactor too, so the audit trail never holds a
+// secret that happened to be in a file name.
 func draftedDetail(sources []agent.Source) string {
-	b, err := json.Marshal(map[string]any{"grounded": len(sources) > 0, "sources": toStoreSources(sources)})
+	srcs := toStoreSources(sources)
+	for i := range srcs {
+		clean, _, err := redact.Scrub(srcs[i].Path)
+		if err != nil {
+			clean = "[redacted:unreadable]"
+		}
+		srcs[i].Path = clean
+	}
+	b, err := json.Marshal(map[string]any{"grounded": len(sources) > 0, "sources": srcs})
 	if err != nil {
 		return "{}"
+	}
+	return string(b)
+}
+
+// deliveredDetail is the audit detail for a completed delivery. When the output
+// redactor replaced anything it adds rule names and counts, never the text.
+func deliveredDetail(counts map[string]int) string {
+	if len(counts) == 0 {
+		return `{"state":"completed"}`
+	}
+	b, err := json.Marshal(map[string]any{"state": "completed", "redactions": counts})
+	if err != nil {
+		return `{"state":"completed"}`
 	}
 	return string(b)
 }

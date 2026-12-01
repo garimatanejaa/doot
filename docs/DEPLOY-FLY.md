@@ -106,6 +106,7 @@ fly ssh console -a <app> -C "doot-admin audit export --format csv" > audit.csv
 | Change topics or modes | edit `deploy/fly/topics.yaml`; with automatic deploys also re-run `bash deploy/fly/setup-cd.sh` so GitHub has the new copy; then deploy |
 | Rotate the owner password | `NEW="$(openssl rand -base64 32)"; echo "New owner password: $NEW"; printf 'DOOT_OWNER_TOKEN=%s\n' "$NEW" \| fly secrets import -a <app>` (restarts the machine) |
 | Replace the model key | `read -rs K; printf 'ANTHROPIC_API_KEY=%s\n' "$K" \| fly secrets import -a <app>` (use `GEMINI_API_KEY` for Gemini) |
+| Turn on approval pings | `read -rs U; printf 'DOOT_NOTIFY_URL=%s\n' "$U" \| fly secrets import -a <app>` (an https webhook, e.g. a hard-to-guess ntfy topic; it is a secret). The ping links to `DOOT_OWNER_URL`, `http://127.0.0.1:8081`, which works while `fly proxy 8081:8081` runs |
 | Renew the notes token | the same pattern with `NOTES_GIT_TOKEN`. Fine-grained tokens expire; put the date in your calendar |
 | See secrets that are set | `fly secrets list -a <app>` (names only) |
 | Backups | Fly takes daily volume snapshots and keeps them 5 days by default. See Fly's volume docs to restore one. Export the audit trail now and then as shown above |

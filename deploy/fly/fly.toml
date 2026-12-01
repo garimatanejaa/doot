@@ -15,6 +15,10 @@ kill_timeout = 15
   # [::] accepts IPv4 and IPv6, which Fly's proxy and `fly proxy` need.
   DOOT_ADDR = "[::]:8080"
   DOOT_OWNER_ADDR = "[::]:8081"
+  # Where you open the owner page (through `fly proxy 8081:8081`); used for the link in
+  # notification pings. Required once DOOT_NOTIFY_URL is set, because the owner listener
+  # above is not on loopback and Doot refuses to start without it.
+  DOOT_OWNER_URL = "http://127.0.0.1:8081"
   DOOT_PUBLIC_URL = "__PUBLIC_URL__"
   DOOT_TOPICS = "/config/topics.yaml"
   DOOT_DB = "/data/doot.db"
@@ -25,7 +29,8 @@ kill_timeout = 15
   NOTES_DIR = "/data/notes/repo"
   SYNC_INTERVAL = "300"
   # Secrets (set by setup.sh, never written here): DOOT_OWNER_TOKEN, ANTHROPIC_API_KEY or
-  # GEMINI_API_KEY, and NOTES_GIT_TOKEN for a private notes repository.
+  # GEMINI_API_KEY, NOTES_GIT_TOKEN for a private notes repository, and optionally
+  # DOOT_NOTIFY_URL (approval pings).
 
 [mounts]
   source = "doot_data"
