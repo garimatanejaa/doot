@@ -156,3 +156,30 @@ func TestModeConstants(t *testing.T) {
 		t.Fatal("mode constants changed")
 	}
 }
+
+// Parse validates everything Load does except that folders exist, for checking
+// a deployment's topics file on a machine that does not hold the notes.
+func TestParseSkipsOnlyTheFolderCheck(t *testing.T) {
+	path, _ := setup(t, `
+topics:
+  - name: status
+    folder: /data/notes/repo/missing
+    mode: auto
+`)
+	if _, err := config.Load(path); err == nil {
+		t.Fatal("Load accepted a missing folder")
+	}
+	cfg, err := config.Parse(path)
+	if err != nil || len(cfg.Topics) != 1 {
+		t.Fatalf("Parse = %+v, %v", cfg, err)
+	}
+	bad, _ := setup(t, `
+topics:
+  - name: Bad Name
+    folder: x
+    mode: sometimes
+`)
+	if _, err := config.Parse(bad); err == nil || !strings.Contains(err.Error(), "mode") {
+		t.Fatalf("Parse err = %v, want name and mode problems", err)
+	}
+}

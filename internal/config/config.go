@@ -43,7 +43,14 @@ func ValidTopicName(s string) bool { return nameRE.MatchString(s) }
 // startup instead of serving a half-valid policy. Relative folders resolve
 // against the directory holding the file, and each must be an existing
 // directory.
-func Load(path string) (*Config, error) {
+func Load(path string) (*Config, error) { return load(path, true) }
+
+// Parse is Load without the check that each folder exists. It is for checking
+// a deployment's topics file on a machine that does not hold the notes
+// (doot config check --no-folders); the service itself always uses Load.
+func Parse(path string) (*Config, error) { return load(path, false) }
+
+func load(path string, checkFolders bool) (*Config, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, fmt.Errorf("config: open %s: %w", path, err)
@@ -61,13 +68,13 @@ func Load(path string) (*Config, error) {
 	if err != nil {
 		return nil, fmt.Errorf("config: resolve %s: %w", path, err)
 	}
-	if err := cfg.validate(base); err != nil {
+	if err := cfg.validate(base, checkFolders); err != nil {
 		return nil, fmt.Errorf("config: %s: %w", path, err)
 	}
 	return &cfg, nil
 }
 
-func (c *Config) validate(base string) error {
+func (c *Config) validate(base string, checkFolders bool) error {
 	if len(c.Topics) == 0 {
 		return errors.New("topics: at least one topic is required")
 	}
@@ -108,6 +115,10 @@ func (c *Config) validate(base string) error {
 			folder = filepath.Join(base, folder)
 		}
 		folder = filepath.Clean(folder)
+		if !checkFolders {
+			t.Folder = folder
+			continue
+		}
 		if info, err := os.Stat(folder); err != nil {
 			errs = append(errs, fmt.Errorf("%s: folder %q does not exist", at, t.Folder))
 		} else if !info.IsDir() {

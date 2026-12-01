@@ -21,6 +21,7 @@ const usage = `usage:
   doot caller revoke ID                      revoke a caller
   doot audit export [--format json|csv] [--since DATE] [--request ID]
                                              write the audit trail to stdout
+  doot config check [--no-folders]           run the startup checks without starting; prints no secret values
   doot healthcheck                           exit 0 if the running service answers (for container health checks)`
 
 // runCLI runs one management command. Nothing here ever logs a token; the

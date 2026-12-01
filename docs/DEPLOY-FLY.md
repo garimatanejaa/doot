@@ -102,8 +102,9 @@ fly ssh console -a <app> -C "doot-admin audit export --format csv" > audit.csv
 | Task | How (replace `<app>`) |
 | --- | --- |
 | Logs | `fly logs -a <app>` |
-| Update to the latest image | **Automatic** once section 7 is set up (every push to `main` deploys). By hand: `cd deploy/fly && fly deploy -c fly.local.toml -a <app> --ha=false`. Run it from `deploy/fly`: Fly looks for `topics.yaml` in the folder you run in, not next to the config file |
-| Change topics or modes | edit `deploy/fly/topics.yaml`; with automatic deploys also re-run `bash deploy/fly/setup-cd.sh` so GitHub has the new copy; then deploy |
+| Update to the latest image | **Automatic** once section 7 is set up (every push to `main` deploys). By hand: `bash deploy/fly/deploy.sh`. It checks the settings first (stops if Doot would refuse to start), copies `fly.local.toml` and `topics.yaml` into the GitHub variables so the automatic deploy stays in step, then deploys from the right folder. `--no-sync` skips the GitHub step, `--yes` skips the question |
+| Check settings without deploying | `bash deploy/fly/check-config.sh deploy/fly/fly.local.toml deploy/fly/topics.yaml` (uses secret names from Fly, never values) |
+| Change topics, modes or any `[env]` setting | edit `deploy/fly/topics.yaml` or `deploy/fly/fly.local.toml`, then `bash deploy/fly/deploy.sh` (it also updates the GitHub copies) |
 | Rotate the owner password | `NEW="$(openssl rand -base64 32)"; echo "New owner password: $NEW"; printf 'DOOT_OWNER_TOKEN=%s\n' "$NEW" \| fly secrets import -a <app>` (restarts the machine) |
 | Replace the model key | `read -rs K; printf 'ANTHROPIC_API_KEY=%s\n' "$K" \| fly secrets import -a <app>` (use `GEMINI_API_KEY` for Gemini) |
 | Turn on approval pings | `read -rs U; printf 'DOOT_NOTIFY_URL=%s\n' "$U" \| fly secrets import -a <app>` (an https webhook, e.g. a hard-to-guess ntfy topic; it is a secret). The ping links to `DOOT_OWNER_URL`, `http://127.0.0.1:8081`, which works while `fly proxy 8081:8081` runs |
@@ -134,6 +135,7 @@ It does this, showing each step and asking first:
 Until those variables exist, the `deploy-fly` job is skipped, so nothing breaks before you set it up.
 
 Things to know:
+- Before deploying, the job runs `deploy/fly/check-config.sh`: Doot's own startup checks (`doot config check --no-folders`) on `FLY_TOML` and `FLY_TOPICS_YAML`, with the names of the secrets set on Fly given placeholder values. A setting Doot would refuse, such as a stale `FLY_TOML` without `DOOT_OWNER_URL` while `DOOT_NOTIFY_URL` is set, fails the job here and the live app is not touched. Keep the variables in step by deploying with `deploy/fly/deploy.sh`.
 - Secrets other than the deploy token (owner password, model key, notes token) stay in Fly and are not touched by a deploy.
 - The token expires after a year; re-run `setup-cd.sh` to replace it. It can be revoked any time with `fly tokens list` and `fly tokens revoke`.
 - A deploy replaces the single machine, so there is a short outage while it restarts, and waiting approvals (in memory) are dropped. If the new version fails to start, Fly reports the deploy as failed and the check step fails the run; the previous image can be put back with `cd deploy/fly && fly deploy -c fly.local.toml -a <app> --ha=false --image ghcr.io/<you>/doot-fly:sha-<old commit>`.
