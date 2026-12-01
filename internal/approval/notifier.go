@@ -15,6 +15,8 @@ import (
 	"sync"
 	"time"
 	"unicode"
+
+	"doot/internal/redact"
 )
 
 // Notifier is told when a draft starts waiting for the owner. Notify must not
@@ -42,9 +44,13 @@ type NotifierOptions struct {
 	// reads them) or "json" ({"text": msg, "content": msg} for Slack, Mattermost
 	// and Discord).
 	Format string
-	// Details adds the asker's name and the topic to the ping. The question and
-	// the draft are never included.
+	// Details adds the asker's name and the topic to the ping.
 	Details bool
+	// Content adds the question and the draft to a single-request ping (never to
+	// a digest). Both pass the output redactor, lose control characters and
+	// @-mentions, and are shortened; text the redactor cannot check is replaced
+	// by "[hidden]". Off by default: the webhook service then holds note content.
+	Content bool
 	// Callers resolves the asker's name when Details is on.
 	Callers Callers
 
@@ -63,6 +69,7 @@ type WebhookNotifier struct {
 	ownerURL string
 	json     bool
 	details  bool
+	content  bool
 	callers  Callers
 	attempts int
 	backoff  time.Duration
@@ -115,7 +122,7 @@ func NewWebhookNotifier(o NotifierOptions) (*WebhookNotifier, error) {
 	}
 	n := &WebhookNotifier{
 		url: o.URL, host: u.Host, ownerURL: strings.TrimRight(ou.String(), "/"),
-		json: o.Format == "json", details: o.Details, callers: o.Callers,
+		json: o.Format == "json", details: o.Details, content: o.Content, callers: o.Callers,
 		attempts: o.Attempts, backoff: o.Backoff, minGap: o.MinGap,
 		kick: make(chan struct{}, 1), done: make(chan struct{}),
 	}
@@ -235,7 +242,43 @@ func (n *WebhookNotifier) message(count int, first Item) (msg, link string) {
 		}
 		msg += fmt.Sprintf(" From %s about %s.", clean(name), clean(first.Topic))
 	}
-	return msg + " Review: " + link, link
+	msg += " Review: " + link
+	if n.content {
+		msg += "\n\nQuestion: " + contentText(first.Question, maxQuestionRunes) +
+			"\n\nDraft: " + contentText(first.DraftText, maxDraftRunes)
+	}
+	return msg, link
+}
+
+// Bounds for content in a ping, well under ntfy's 4096-byte message limit.
+const (
+	maxQuestionRunes = 300
+	maxDraftRunes    = 1200
+)
+
+// contentText prepares question or draft text for a ping: it passes the output
+// redactor (anything it cannot check is hidden), loses control characters
+// other than newlines and @-mentions, and is cut to max runes.
+func contentText(s string, max int) string {
+	clean, _, err := redact.Scrub(s)
+	if err != nil {
+		return "[hidden]"
+	}
+	clean = strings.Map(func(r rune) rune {
+		if r == '\n' || !unicode.IsControl(r) {
+			return r
+		}
+		return -1
+	}, clean)
+	clean = strings.ReplaceAll(clean, "@", "(at)")
+	clean = strings.TrimSpace(clean)
+	if r := []rune(clean); len(r) > max {
+		clean = string(r[:max]) + "…"
+	}
+	if clean == "" {
+		return "(empty)"
+	}
+	return clean
 }
 
 // send makes up to n.attempts tries. It reports whether the ping was accepted.
