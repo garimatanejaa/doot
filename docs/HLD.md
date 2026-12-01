@@ -190,6 +190,7 @@ Known gaps and trade-offs:
 - No pruning of old audit rows yet.
 - The owner page is plain HTTP with Basic auth: loopback or TLS only.
 - **Model provider privacy:** every question and every note the model reads is sent to the provider. On Google's free Gemini tier that content may be used to improve Google products and reviewed by people; use it only with sample notes. Use a paid key or Anthropic for real notes.
+- Planned, not built: an output redactor (task 8b) as a last-layer scrub on every answer, and session cards from the owner's local sessions (tasks 15 to 17). Until 8b ships, a secret in a shared note can reach an asker.
 - The live model path has been exercised only against Gemini with the sample notes. No real colleague trial yet (task 13).
 
 ## 10. Key decisions
