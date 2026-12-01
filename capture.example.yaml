@@ -1,0 +1,12 @@
+# Session capture allowlist (task 15). Copy to capture.yaml (git-ignored) and
+# list only the projects whose Claude Code sessions may become session cards.
+# Nothing outside these projects is read. Paths must be absolute.
+#
+# summary: structured (default) builds cards with code; nothing leaves the
+# laptop. summary: model sends this project's redacted prompts and replies to
+# the model named by DOOT_CARD_MODEL (anthropic or gemini; use a paid key) for
+# a better summary. Opt in per project.
+projects:
+  - name: doot
+    path: /Users/you/work/doot
+    # summary: model

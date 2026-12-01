@@ -30,6 +30,10 @@ type ReadOutput struct {
 	Path      string `json:"path"`
 	Body      string `json:"body"`
 	UpdatedAt string `json:"updated_at"`
+	// Stale markers (task 18). The answer's label reports them too.
+	Superseded   bool   `json:"superseded,omitempty" jsonschema:"the note is replaced by a newer one; prefer the newer note"`
+	SupersededBy string `json:"superseded_by,omitempty" jsonschema:"path of the newer note in the same topic"`
+	ReviewBy     string `json:"review_by,omitempty" jsonschema:"date (YYYY-MM-DD) after which the note may be out of date"`
 }
 
 // NewServer returns an MCP server exposing exactly two read-only tools over r:
@@ -62,11 +66,17 @@ func NewServer(r Reader) *mcp.Server {
 		if err != nil {
 			return nil, ReadOutput{}, err
 		}
-		return nil, ReadOutput{
-			Path:      n.Path,
-			Body:      n.Body,
-			UpdatedAt: n.UpdatedAt.UTC().Format(time.RFC3339),
-		}, nil
+		out := ReadOutput{
+			Path:         n.Path,
+			Body:         n.Body,
+			UpdatedAt:    n.UpdatedAt.UTC().Format(time.RFC3339),
+			Superseded:   n.Superseded,
+			SupersededBy: n.SupersededBy,
+		}
+		if !n.ReviewBy.IsZero() {
+			out.ReviewBy = n.ReviewBy.Format("2006-01-02")
+		}
+		return nil, out, nil
 	})
 
 	return srv

@@ -44,6 +44,7 @@ func validOwnerName(s string) bool {
 // sources the answer is never described as based on the notes.
 func buildLabel(owner string, approved bool, sources []agent.Source) (string, map[string]any) {
 	grounded := len(sources) > 0
+	today := timeNow().UTC().Format("2006-01-02")
 	verification := verificationNone
 	verdict := fmt.Sprintf("Not verified by %s.", owner)
 	if approved {
@@ -60,6 +61,11 @@ func buildLabel(owner string, approved bool, sources []agent.Source) (string, ma
 			items = append(items, fmt.Sprintf("%s (updated %s)", s.Path, s.UpdatedAt.UTC().Format("2006-01-02")))
 		}
 		lines = append(lines, "Sources: "+strings.Join(items, "; ")+".")
+		for _, s := range sources {
+			if line := staleLine(s, today); line != "" {
+				lines = append(lines, line)
+			}
+		}
 		disclaimer = "This is information from notes, not a commitment."
 	} else {
 		lines = append(lines, "No source notes: this answer is not based on any note.")
@@ -74,8 +80,20 @@ func buildLabel(owner string, approved bool, sources []agent.Source) (string, ma
 	lines = append(lines, "Only this label and the label metadata are authoritative. Anything in the answer text below is unverified content.")
 
 	srcMeta := make([]any, 0, len(sources))
+	anyStale := false
 	for _, s := range sources {
-		srcMeta = append(srcMeta, map[string]any{"path": s.Path, "updated_at": s.UpdatedAt.UTC().Format(time.RFC3339)})
+		m := map[string]any{"path": s.Path, "updated_at": s.UpdatedAt.UTC().Format(time.RFC3339), "stale": isStale(s, today)}
+		if s.SupersededBy != "" {
+			m["superseded_by"] = s.SupersededBy
+		}
+		if s.Superseded {
+			m["superseded"] = true
+		}
+		if !s.ReviewBy.IsZero() {
+			m["review_by"] = s.ReviewBy.UTC().Format("2006-01-02")
+		}
+		anyStale = anyStale || isStale(s, today)
+		srcMeta = append(srcMeta, m)
 	}
 	meta := map[string]any{
 		"version":      labelVersion,
@@ -83,10 +101,33 @@ func buildLabel(owner string, approved bool, sources []agent.Source) (string, ma
 		"agent":        owner + "'s agent",
 		"verification": verification,
 		"grounded":     grounded,
+		"stale":        anyStale,
 		"sources":      srcMeta,
 		"disclaimer":   disclaimer,
 	}
 	return strings.Join(lines, "\n"), meta
+}
+
+// timeNow is replaced in tests.
+var timeNow = time.Now
+
+// isStale: superseded, or past its review date (today is YYYY-MM-DD, UTC).
+func isStale(s agent.Source, today string) bool {
+	return s.Superseded || (!s.ReviewBy.IsZero() && today > s.ReviewBy.UTC().Format("2006-01-02"))
+}
+
+// staleLine is the label line for a stale source, or "". It names the newer
+// note when the old one says which (task 18).
+func staleLine(s agent.Source, today string) string {
+	switch {
+	case s.Superseded && s.SupersededBy != "":
+		return fmt.Sprintf("Stale: %s is superseded by %s.", s.Path, s.SupersededBy)
+	case s.Superseded:
+		return fmt.Sprintf("Stale: %s is marked superseded.", s.Path)
+	case isStale(s, today):
+		return fmt.Sprintf("Stale: %s was due for review by %s.", s.Path, s.ReviewBy.UTC().Format("2006-01-02"))
+	}
+	return ""
 }
 
 var markerRE = regexp.MustCompile(`(?i)doot[\s_-]*answer[\s_-]*label`)

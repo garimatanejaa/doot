@@ -11,6 +11,7 @@ type Caller struct {
 	ID        string
 	Name      string
 	TokenHash string
+	PublicKey string // base64 Ed25519 public key for signed requests (task 19), or ""
 	CreatedAt time.Time
 	RevokedAt *time.Time
 	Topics    []string // topics this caller may ask about, sorted
@@ -41,8 +42,11 @@ const (
 
 // Source is a note a draft was drawn from.
 type Source struct {
-	Path      string    `json:"path"`
-	UpdatedAt time.Time `json:"updated_at"`
+	Path         string    `json:"path"`
+	UpdatedAt    time.Time `json:"updated_at"`
+	Superseded   bool      `json:"superseded,omitempty"`
+	SupersededBy string    `json:"superseded_by,omitempty"`
+	ReviewBy     time.Time `json:"review_by,omitzero"`
 }
 
 // Request mirrors an A2A task: the question, how it was handled, and the reply.

@@ -34,6 +34,18 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	// Asking and capture run on a person's own machine and need none of the
+	// service's settings.
+	if isLocalCommand(os.Args[1:]) {
+		if err := runLocalCommand(ctx, os.Args[1:], os.Getenv, os.Stdout, os.Stderr); err != nil {
+			if !errors.Is(err, errNotAnswered) {
+				fmt.Fprintln(os.Stderr, "doot:", err)
+			}
+			os.Exit(1)
+		}
+		return
+	}
+
 	env, err := config.LoadEnv(os.Getenv)
 	// config check reports a bad environment itself, as a check result rather
 	// than a failed start.

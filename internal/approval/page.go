@@ -215,7 +215,7 @@ var detailTmpl = template.Must(template.New("detail").Parse(`<!doctype html><htm
 <p class="meta">From <strong>{{.AskerName}}</strong> on topic <strong>{{.Topic}}</strong>, asked {{.CreatedAt.Format "2006-01-02 15:04"}} UTC. State: {{.State}}.</p>
 <h2>Their question</h2><pre>{{.Question}}</pre>
 <h2>Draft</h2>
-{{if .Grounded}}<p class="meta">Notes used:</p><ul>{{range .DraftSources}}<li>{{.Path}} (updated {{.UpdatedAt.Format "2006-01-02"}})</li>{{end}}</ul>
+{{if .Grounded}}<p class="meta">Notes used:</p><ul>{{range .DraftSources}}<li>{{.Path}} (updated {{.UpdatedAt.Format "2006-01-02"}}){{if .SupersededBy}}, superseded by {{.SupersededBy}}{{else if .Superseded}}, marked superseded{{end}}{{if not .ReviewBy.IsZero}}, review by {{.ReviewBy.Format "2006-01-02"}}{{end}}</li>{{end}}</ul>
 {{else}}<p class="warn">This draft is not based on any note. Check it carefully before approving.</p>{{end}}
 {{if eq .State.String "pending"}}
 <form method="post" action="/request/{{.ID}}/approve">
