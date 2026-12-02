@@ -133,7 +133,7 @@ func authenticateSigned(callers CallerLookup, now func() time.Time, next http.Ha
 		return
 	}
 	t := now()
-	if err := h.Verify(pub, r.Method, r.Host, r.URL.EscapedPath(), body, t); err != nil {
+	if err := h.Verify(pub, r.Method, r.Host, r.URL.RequestURI(), body, t); err != nil {
 		if errors.Is(err, sigv1.ErrStale) {
 			deny(w, "signed_stale")
 		} else {

@@ -199,3 +199,19 @@ func (r *recorder) lastUser() *a2asrv.User {
 	}
 	return r.users[len(r.users)-1]
 }
+
+func TestSignedRequestBindsTheQueryString(t *testing.T) {
+	s := newSignedRig(t)
+	req := s.request(t, s.priv, time.Now())
+	req.URL.RawQuery = "x=1"
+	if err := sigv1.Sign(req, keyCallerID, s.priv, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	changed := req.Clone(context.Background())
+	changed.URL.RawQuery = "x=2"
+	body, _ := req.GetBody()
+	changed.Body = body
+	if code := s.do(t, changed); code != http.StatusUnauthorized {
+		t.Fatalf("changed query = %d", code)
+	}
+}
