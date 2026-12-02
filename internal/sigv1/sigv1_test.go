@@ -108,3 +108,24 @@ func TestKeyFilesRoundTrip(t *testing.T) {
 		t.Fatal("short public key accepted")
 	}
 }
+
+func TestQueryStringIsSigned(t *testing.T) {
+	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	now := time.Unix(1_800_000_000, 0)
+	r, _ := http.NewRequest("POST", "https://doot.example.com/invoke?a=1", bytes.NewBufferString("{}"))
+	if err := sigv1.Sign(r, "c_0123456789abcdef", priv, now); err != nil {
+		t.Fatal(err)
+	}
+	h, err := sigv1.Parse(r.Header)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Verify(pub, "POST", "doot.example.com", r.URL.RequestURI(), []byte("{}"), now); err != nil {
+		t.Fatalf("same query: %v", err)
+	}
+	for _, p := range []string{"/invoke", "/invoke?a=2", "/invoke?a=1&b=2"} {
+		if err := h.Verify(pub, "POST", "doot.example.com", p, []byte("{}"), now); !errors.Is(err, sigv1.ErrBadSignature) {
+			t.Errorf("%s: err = %v, want bad signature", p, err)
+		}
+	}
+}

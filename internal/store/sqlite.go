@@ -374,12 +374,20 @@ var ErrReplay = errors.New("store: nonce already used")
 // returns ErrReplay if the nonce was already recorded and has not expired.
 // Expired nonces are removed on the way.
 func (s *SQLite) UseNonce(ctx context.Context, callerID, nonce string, expires time.Time) error {
-	now := time.Now().UTC().Format(time.RFC3339Nano)
+	return s.useNonceAt(ctx, callerID, nonce, expires, time.Now())
+}
+
+// nonceTime is fixed width, so comparing the stored text orders times
+// correctly (RFC3339Nano drops trailing zeros and does not).
+const nonceTime = "2006-01-02T15:04:05.000000000Z"
+
+func (s *SQLite) useNonceAt(ctx context.Context, callerID, nonce string, expires, at time.Time) error {
+	now := at.UTC().Format(nonceTime)
 	if _, err := s.db.ExecContext(ctx, `DELETE FROM request_nonces WHERE expires_at < ?`, now); err != nil {
 		return fmt.Errorf("store: nonces: %w", err)
 	}
 	_, err := s.db.ExecContext(ctx, `INSERT INTO request_nonces (caller_id, nonce, expires_at) VALUES (?, ?, ?)`,
-		callerID, nonce, expires.UTC().Format(time.RFC3339Nano))
+		callerID, nonce, expires.UTC().Format(nonceTime))
 	if err != nil {
 		if strings.Contains(err.Error(), "UNIQUE") || strings.Contains(err.Error(), "PRIMARY KEY") {
 			return ErrReplay
