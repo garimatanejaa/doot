@@ -58,7 +58,9 @@ func Present(h http.Header) bool {
 	return h.Get(HeaderSignature) != "" || h.Get(HeaderCaller) != ""
 }
 
-// Message is the exact byte string that is signed.
+// Message is the exact byte string that is signed. path is the request target
+// as sent: the escaped path plus "?" and the raw query when there is one
+// (url.URL.RequestURI), so a changed query breaks the signature.
 func Message(method, host, path string, timestamp int64, nonce string, body []byte) []byte {
 	sum := sha256.Sum256(body)
 	var b bytes.Buffer
@@ -103,7 +105,7 @@ func Sign(r *http.Request, callerID string, priv ed25519.PrivateKey, now time.Ti
 	if host == "" {
 		host = r.URL.Host
 	}
-	sig := ed25519.Sign(priv, Message(r.Method, host, r.URL.EscapedPath(), ts, nonce, body))
+	sig := ed25519.Sign(priv, Message(r.Method, host, r.URL.RequestURI(), ts, nonce, body))
 	r.Header.Set(HeaderCaller, callerID)
 	r.Header.Set(HeaderTimestamp, strconv.FormatInt(ts, 10))
 	r.Header.Set(HeaderNonce, nonce)

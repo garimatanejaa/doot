@@ -87,7 +87,7 @@ func toolText(s string) *mcp.CallToolResult {
 }
 
 func toolError(err error) *mcp.CallToolResult {
-	r := toolText(err.Error())
+	r := toolText(ErrorForAgent(err))
 	r.IsError = true
 	return r
 }
