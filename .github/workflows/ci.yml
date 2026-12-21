@@ -14,6 +14,9 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# Actions are pinned to an exact commit, because a tag can be moved to different code. To update
+# one, look up the new version's commit: git ls-remote https://github.com/OWNER/NAME 'refs/tags/v*'
+
 # Nothing gets more than read access unless a job asks for it below.
 permissions:
   contents: read
@@ -22,9 +25,9 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version-file: go.mod
 
@@ -55,9 +58,9 @@ jobs:
   web:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: npm
@@ -75,7 +78,7 @@ jobs:
         working-directory: web
         run: npm run build:embed
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version-file: go.mod
 
@@ -91,15 +94,15 @@ jobs:
   chat:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: chat/package-lock.json
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version-file: go.mod
 
@@ -130,13 +133,13 @@ jobs:
       contents: read
       packages: write # to publish the image; only used on pushes, never on pull requests
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
 
       # Build the image once for this machine and keep it locally for the checks below.
       - name: Build image for checks
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: .
           file: deploy/Dockerfile
@@ -194,7 +197,7 @@ jobs:
       # From here on: publish, but never for pull requests.
       - name: Log in to GHCR
         if: github.event_name != 'pull_request'
-        uses: docker/login-action@v3
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -203,7 +206,7 @@ jobs:
       - name: Image name and tags
         id: meta
         if: github.event_name != 'pull_request'
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5.10.0
         with:
           images: ghcr.io/${{ github.repository }}
           tags: |
@@ -213,7 +216,7 @@ jobs:
 
       - name: Publish (amd64 and arm64)
         if: github.event_name != 'pull_request'
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: .
           file: deploy/Dockerfile
@@ -231,12 +234,12 @@ jobs:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
 
       - name: Build Fly image for checks
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: .
           file: deploy/Dockerfile.fly
@@ -308,7 +311,7 @@ jobs:
 
       - name: Log in to GHCR
         if: github.event_name != 'pull_request'
-        uses: docker/login-action@v3
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -317,7 +320,7 @@ jobs:
       - name: Image name and tags
         id: meta
         if: github.event_name != 'pull_request'
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5.10.0
         with:
           images: ghcr.io/${{ github.repository }}-fly
           tags: |
@@ -327,7 +330,7 @@ jobs:
 
       - name: Publish (amd64)
         if: github.event_name != 'pull_request'
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: .
           file: deploy/Dockerfile.fly
@@ -344,7 +347,7 @@ jobs:
   # a paused Fly account does not fail every push to main.
   deploy-fly:
     needs: [test, web, image, image-fly]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && vars.FLY_TOML != '' && vars.FLY_DEPLOY == 'on' }}
+    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && vars.FLY_DEPLOY == 'on' }}
     runs-on: ubuntu-latest
     # The Fly token lives in this GitHub environment, which is limited to the main branch.
     environment: production
@@ -355,25 +358,27 @@ jobs:
       cancel-in-progress: false
     steps:
       # The checkout and Go are only for the settings check below.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version-file: go.mod
 
-      - uses: superfly/flyctl-actions/setup-flyctl@master
+      - uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1 # 1.6
 
+      # Secrets, not variables: this repository's logs are public, and the topic names and notes
+      # address would show in them.
       - name: Write the Fly settings
         env:
-          FLY_TOML: ${{ vars.FLY_TOML }}
-          FLY_TOPICS_YAML: ${{ vars.FLY_TOPICS_YAML }}
+          FLY_TOML: ${{ secrets.FLY_TOML }}
+          FLY_TOPICS_YAML: ${{ secrets.FLY_TOPICS_YAML }}
         run: |
           set -euo pipefail
           dir="$RUNNER_TEMP/fly"
           mkdir -p "$dir"
           printf '%s\n' "$FLY_TOML" > "$dir/fly.toml"
           printf '%s\n' "$FLY_TOPICS_YAML" > "$dir/topics.yaml"
-          [ -s "$dir/topics.yaml" ] || { echo "The FLY_TOPICS_YAML variable is empty."; exit 1; }
+          [ -s "$dir/topics.yaml" ] || { echo "The FLY_TOPICS_YAML secret is empty. Run deploy/fly/setup-cd.sh."; exit 1; }
           app="$(sed -n 's/^app = "\(.*\)"$/\1/p' "$dir/fly.toml")"
           url="$(sed -n 's/^  DOOT_PUBLIC_URL = "\(.*\)"$/\1/p' "$dir/fly.toml")"
           printf '%s' "$app" | grep -Eq '^[a-z][a-z0-9-]{2,29}$' || { echo "Could not read a valid app name from FLY_TOML."; exit 1; }
@@ -387,7 +392,14 @@ jobs:
       - name: Check the settings before deploying
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
-        run: bash deploy/fly/check-config.sh "$RUNNER_TEMP/fly/fly.toml" "$RUNNER_TEMP/fly/topics.yaml"
+        run: |
+          # A failed check can name topics, so its output stays out of the public log.
+          if bash deploy/fly/check-config.sh "$RUNNER_TEMP/fly/fly.toml" "$RUNNER_TEMP/fly/topics.yaml" > "$RUNNER_TEMP/check.log" 2>&1; then
+            echo "The settings are fine."
+          else
+            echo "Doot would refuse these settings, or Fly did not answer. Run deploy/fly/deploy.sh on your computer to see why."
+            exit 1
+          fi
 
       # The image built and tested earlier in this same run, by its exact commit tag.
       # fly resolves [[files]] paths from the folder it runs in, so run where topics.yaml is.

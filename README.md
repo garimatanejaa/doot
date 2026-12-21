@@ -46,8 +46,8 @@ Notes, questions and replies are all text someone else wrote, so any of them can
 | Ask about a topic they were not given | The policy check says no before any model runs, and every refusal reads the same |
 | Make the agent read other files | It gets a reader for one topic's folder, with `..`, absolute paths and escaping symlinks blocked |
 | Fake an "approved by the owner" line | The server writes the label from facts and removes look-alikes from the answer |
-| Get a secret that was pasted into a note | Keys, tokens and card numbers are scrubbed from every answer. If scrubbing fails, nothing is sent |
-| Use a reply to make *your* agent leak something | Once your agent has read a reply, every further question waits for your click |
+| Get a secret that was pasted into a note | Known kinds of keys, passwords and card numbers are scrubbed from each note before the model reads it, and again from every answer. If scrubbing fails, nothing is sent |
+| Use a reply to make *your* agent leak something | In the chat app, once your agent has read a reply, every further question waits for your click, and you see exactly what will be sent |
 | Send your token somewhere else | It goes only to the colleague's own address, and redirects are refused |
 | Rewrite history | The audit log is append-only, enforced by database triggers |
 
