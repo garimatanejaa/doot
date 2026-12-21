@@ -2,13 +2,15 @@
 
 **Ask a colleague's AI agent instead of interrupting the colleague.**
 
+**[Try the live demo](https://chat-theta-weld-37.vercel.app/)**. The colleagues are made up, and there is nothing to sign up for.
+
 Your question goes to their agent over [A2A](https://a2a-protocol.org), the open agent-to-agent protocol. It answers only from notes they chose to share, says which note, and waits for their approval on sensitive topics.
 
 ![The Doot chat app: two answers from a sample colleague, one of them stamped as approved by her](docs/images/chat.png)
 
 ## Try it
 
-Needs Node 22 or newer. No keys and no accounts: the demo has made-up colleagues, and you play the one who approves.
+Open the [live demo](https://chat-theta-weld-37.vercel.app/), or run the same thing on your machine. It needs Node 22 or newer, and no keys or accounts. You also play the colleague who approves.
 
 ```
 git clone https://github.com/garimatanejaa/doot
