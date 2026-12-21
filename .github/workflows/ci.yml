@@ -87,6 +87,42 @@ jobs:
         continue-on-error: true
         run: npm audit --omit=dev --audit-level=high
 
+  # The chat app: unit tests and a production build, then the same client against the real Go Doot.
+  chat:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: chat/package-lock.json
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Install (exact versions from the lockfile, no install scripts)
+        working-directory: chat
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Type-check
+        working-directory: chat
+        run: npm run typecheck
+
+      - name: Tests
+        working-directory: chat
+        run: npm test
+
+      - name: Build
+        working-directory: chat
+        run: npm run build
+
+      - name: Contract tests against the real Doot (stand-in model, no key)
+        working-directory: chat
+        run: npm run test:e2e
+
   image:
     needs: test
     runs-on: ubuntu-latest
@@ -304,9 +340,11 @@ jobs:
   # Deploys to Fly. ONLY the main branch ever gets here: every other branch gets a preview instead
   # (preview.yml, which deploys nothing). The job is skipped until the Fly settings exist, so this
   # file is safe to merge first. One-time setup: bash deploy/fly/setup-cd.sh (docs/DEPLOY-FLY.md).
+  # The repository variable FLY_DEPLOY turns it on: without the value "on" the job is skipped, so
+  # a paused Fly account does not fail every push to main.
   deploy-fly:
     needs: [test, web, image, image-fly]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && vars.FLY_TOML != '' }}
+    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && vars.FLY_TOML != '' && vars.FLY_DEPLOY == 'on' }}
     runs-on: ubuntu-latest
     # The Fly token lives in this GitHub environment, which is limited to the main branch.
     environment: production
