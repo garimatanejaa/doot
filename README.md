@@ -37,7 +37,8 @@ flowchart LR
 
 - **`cmd/`, `internal/`: the server (Go).** Each person runs one. For every topic they pick a mode: answer at once, ask me first, or never.
 - **`chat/`: the chat app (Next.js, Vercel AI SDK).** It finds the right colleague and topic, asks several people at once, and shows each answer with its source, date and approval.
-- **`doot ask` and `doot ask-mcp`:** the same from a terminal, or from an agent such as Claude Code.
+- **`doot cmux`:** your own agent asks from the terminal you already work in. See [below](#ask-from-your-own-agent-in-cmux).
+- **`doot ask` and `doot ask-mcp`:** the same from any terminal, or from any agent that takes tool servers.
 
 ## Safe even when the model is fooled
 
@@ -49,7 +50,7 @@ Notes, questions and replies are all text someone else wrote, so any of them can
 | Make the agent read other files | It gets a reader for one topic's folder, with `..`, absolute paths and escaping symlinks blocked |
 | Fake an "approved by the owner" line | The server writes the label from facts and removes look-alikes from the answer |
 | Get a secret that was pasted into a note | Known kinds of keys, passwords and card numbers are scrubbed from each note before the model reads it, and again from every answer. If scrubbing fails, nothing is sent |
-| Use a reply to make *your* agent leak something | In the chat app, once your agent has read a reply, every further question waits for your click, and you see exactly what will be sent |
+| Use a reply to make *your* agent leak something | Once your agent has read a reply, every further question waits for your yes, and you see exactly what will be sent. The chat app and the Doot pane both work this way |
 | Send your token somewhere else | It goes only to the colleague's own address, and redirects are refused |
 | Rewrite history | The audit log is append-only, enforced by database triggers |
 
@@ -71,9 +72,31 @@ go run ./cmd/doot caller add --name "Sam" --topics project-status   # prints Sam
 
 Questions arrive on port 8080. You approve answers at `http://127.0.0.1:8081` (user `owner`). To let colleagues reach it, see [Fly.io](docs/DEPLOY-FLY.md) or [Docker and Tailscale](docs/DEPLOY.md).
 
+## Ask from your own agent, in cmux
+
+[cmux](https://cmux.com) is a Mac terminal made for running agents such as Claude Code. Doot adds a pane to its Dock:
+
+<img src="docs/images/pane.png" width="420" alt="The Doot pane: a question waiting for your approval, a question your agent wants to send, and an approved answer">
+
+```
+go build -o ~/bin/doot ./cmd/doot      # any folder on your PATH
+doot cmux                              # run it inside cmux
+```
+
+That makes your key, gives Claude Code the Doot tools and opens the pane. Then swap details with a colleague once:
+
+1. Send them the public key that `doot cmux` printed. They run `doot caller add` with it, which prints a command for you.
+2. You run that command, `doot colleague add sam --url https://sam-doot.example.com --caller c_...`.
+
+Now tell your agent "ask Sam why they chose Postgres". It carries on working. The pane lights up when there is an answer, when a question needs your yes, and, with `doot cmux --owner http://127.0.0.1:8081`, when someone asks you. Your approval page opens beside the terminal.
+
+To try it without a colleague or an AI key, run `bash scripts/try-cmux.sh` in cmux. You play both sides, with sample notes, and nothing of yours is changed.
+
+Without cmux, `doot pane` shows the same thing in any Mac or Linux terminal. [More about the pane](docs/REFERENCE.md#cmux-and-the-doot-pane).
+
 ## Ask your own colleagues
 
-Each colleague gives you an address and a token. Put them in `chat/.env.local`:
+This is for the chat app. Each colleague gives you an address and a token. Put them in `chat/.env.local`:
 
 ```
 GEMINI_API_KEY=...            # or ANTHROPIC_API_KEY
@@ -96,7 +119,7 @@ One set of contract checks runs against both the real Go server and the demo's s
 
 ## Status
 
-Built and tested with stand-in models, and with Gemini on sample notes. It has not been used with a real colleague's notes yet. Waiting approvals are kept in memory, so restarting a Doot drops them.
+Built and tested with stand-in models, and with Gemini on sample notes. It has not been used with a real colleague's notes yet, and the cmux setup follows cmux's published commands but has not been run on a Mac yet. Waiting approvals are kept in memory, so restarting a Doot drops them.
 
 ## Docs
 

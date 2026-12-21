@@ -29,7 +29,10 @@ const usage = `usage:
                                              ask a colleague's Doot (token in DOOT_ASK_TOKEN); waits for review
   doot ask --to URL --check TASK_ID          check a question that was still waiting
   doot keygen --out FILE                     make a key pair for signed requests (DOOT_ASK_KEY_FILE, DOOT_ASK_CALLER)
-  doot ask-mcp --to URL [--name NAME]        serve ask_colleague and check_answer as MCP tools over stdio
+  doot cmux [--owner URL]                    set up asking from cmux and Claude Code, and open the Doot pane
+  doot pane                                  show the Doot pane in this terminal
+  doot colleague key|add|list|remove         your address book of colleagues to ask
+  doot ask-mcp [--to URL [--name NAME]]      serve the asking tools over stdio, for your address book or one colleague
   doot capture list --allowlist FILE [--transcripts DIR] [--since DATE]
                                              list sessions of allowlisted projects that would become cards (counts only)
   doot capture cards --allowlist FILE --out DIR [--transcripts DIR] [--since DATE]
@@ -116,7 +119,11 @@ func callerAdd(ctx context.Context, args []string, env config.Env, stdout, stder
 		fmt.Fprintf(stdout, "caller added: %s (%s)\n", c.ID, c.Name)
 		fmt.Fprintf(stdout, "topics: %s\n", strings.Join(c.Topics, ","))
 		fmt.Fprintln(stdout, "auth: signed requests with their key; no token was issued.")
-		fmt.Fprintf(stdout, "Give them the caller id %s.\n", c.ID)
+		address := "<your Doot's address>"
+		if strings.HasPrefix(env.PublicURL, "https://") {
+			address = env.PublicURL
+		}
+		fmt.Fprintf(stdout, "Give them the caller id %s. They run:\n  doot colleague add <a short name for you> --url %s --caller %s\n", c.ID, address, c.ID)
 		return nil
 	}
 	token, err := store.NewToken()

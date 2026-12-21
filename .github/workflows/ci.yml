@@ -42,6 +42,10 @@ jobs:
       # The live smoke test is skipped here: it needs DOOT_LIVE_TEST and a model key.
       - run: go test ./... -race -count=1
 
+      # The built program from start to finish: setup, agent tools, pane and approval page.
+      - name: Asking from cmux (with a stand-in cmux)
+        run: bash scripts/try-cmux-ci.sh
+
       - name: Notes sync script
         run: sh deploy/notes-sync/test-sync.sh
 

@@ -6,10 +6,13 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"html/template"
 	"log/slog"
 	"net/http"
+	"strings"
+	"time"
 	"unicode/utf8"
 
 	"doot/internal/store"
@@ -32,12 +35,24 @@ type page struct {
 	q         *Queue
 	callers   Callers
 	tokenHash [sha256.Size]byte
+	watchHash [sha256.Size]byte
 	csrfKey   []byte
+}
+
+// WatchKey is a key made from the owner token that can only list the questions
+// waiting for the owner. It cannot open a draft or decide anything, and the
+// owner token cannot be worked out from it. The Doot pane keeps this one, so an
+// agent that reads the pane's settings still cannot approve its own question.
+func WatchKey(ownerToken string) string {
+	m := hmac.New(sha256.New, []byte(ownerToken))
+	m.Write([]byte("doot-watch-v1"))
+	return hex.EncodeToString(m.Sum(nil))
 }
 
 // NewHandler returns the owner's page: list, detail, approve (optionally
 // edited) and reject. Every route, including unknown paths, requires HTTP
-// Basic auth with user "owner" and ownerToken as the password. Decisions also
+// Basic auth with user "owner" and ownerToken as the password, except
+// GET /waiting.json, which takes only the WatchKey. Decisions also
 // need a per-request CSRF token. Questions and drafts are untrusted text and
 // are always HTML-escaped. Serve it only on its own listener, never the public one.
 func NewHandler(q *Queue, callers Callers, ownerToken string) (http.Handler, error) {
@@ -50,13 +65,54 @@ func NewHandler(q *Queue, callers Callers, ownerToken string) (http.Handler, err
 	p := &page{q: q, callers: callers, tokenHash: sha256.Sum256([]byte(ownerToken))}
 	key := sha256.Sum256([]byte("doot-csrf:" + ownerToken))
 	p.csrfKey = key[:]
+	p.watchHash = sha256.Sum256([]byte(WatchKey(ownerToken)))
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", p.list)
 	mux.HandleFunc("GET /request/{id}", p.detail)
 	mux.HandleFunc("POST /request/{id}/approve", p.approve)
 	mux.HandleFunc("POST /request/{id}/reject", p.reject)
-	return p.guard(mux), nil
+	owner := p.guard(mux)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.URL.Path == "/waiting.json" {
+			p.waiting(w, r)
+			return
+		}
+		owner.ServeHTTP(w, r)
+	}), nil
+}
+
+// waiting lists the open requests for the Doot pane. It takes the watch key,
+// which opens nothing else, and says nothing about the drafts.
+func (p *page) waiting(w http.ResponseWriter, r *http.Request) {
+	key, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	got := sha256.Sum256([]byte(key))
+	if !ok || subtle.ConstantTimeCompare(got[:], p.watchHash[:]) != 1 {
+		slog.Warn("owner page watch key rejected") // never log the key
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	type item struct {
+		ID       string    `json:"id"`
+		Asker    string    `json:"asker"`
+		Topic    string    `json:"topic"`
+		Question string    `json:"question"`
+		AskedAt  time.Time `json:"asked_at"`
+	}
+	body := struct {
+		Waiting []item `json:"waiting"`
+	}{Waiting: []item{}}
+	for _, it := range p.q.Pending(r.Context()) {
+		v := p.view(r.Context(), it)
+		body.Waiting = append(body.Waiting, item{ID: v.ID, Asker: v.AskerName, Topic: v.Topic, Question: v.Question, AskedAt: v.CreatedAt})
+	}
+	h := w.Header()
+	h.Set("Content-Type", "application/json")
+	h.Set("Cache-Control", "no-store")
+	h.Set("X-Content-Type-Options", "nosniff")
+	if err := json.NewEncoder(w).Encode(body); err != nil {
+		slog.Error("owner page list failed", "err", err)
+	}
 }
 
 // guard authenticates first, so unauthenticated callers learn nothing, not

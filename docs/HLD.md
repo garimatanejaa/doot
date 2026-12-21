@@ -207,5 +207,7 @@ Known gaps and trade-offs:
 | Separate owner listener | The owner's controls never share an address, auth scheme or exposure with callers |
 | Audit written before acting, enforced by database triggers | An unrecorded answer is worse than a failed one |
 | The chat app is a separate TypeScript program, not part of the server | The server stays small and keeps every safety check. The AI SDK is used where it helps most: streaming, tool calls and asking the person before a question is sent |
-| In the chat app, reading any reply means later questions need a click | A reply is untrusted text that could steer the asker's model. The rule is in code, so no wording can switch it off |
+| In the chat app and with the agent tools, reading any reply means later questions need your yes | A reply is untrusted text that could steer the asker's model. The rule is in code, so no wording can switch it off |
+| Asking from the terminal is a pane inside cmux, not a terminal app of our own | People keep the terminal and agent they already use. cmux has alerts, a Dock and a browser that scripts can drive |
+| The pane holds a key that can only list requests | An agent on the same computer may be able to read the pane's settings, and must not be able to approve its own question |
 | Only the standard library plus listed SDKs | Fewer dependencies to trust; extra modules (YAML, SQLite driver, Gemini SDK) are explained in `IMPLEMENTATION.md` |

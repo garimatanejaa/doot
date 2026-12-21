@@ -28,20 +28,7 @@ func keygen(args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	pemBytes, err := sigv1.MarshalPrivateKey(priv)
-	if err != nil {
-		return err
-	}
-	f, err := os.OpenFile(*out, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return fmt.Errorf("could not create the key file: %w", err)
-	}
-	if _, err := f.Write(pemBytes); err != nil {
-		f.Close()
-		os.Remove(*out)
-		return err
-	}
-	if err := f.Close(); err != nil {
+	if err := writeKey(*out, priv); err != nil {
 		return err
 	}
 	fmt.Fprintf(stdout, "private key written to %s (keep it secret; it is not printed)\n", *out)
@@ -50,6 +37,24 @@ func keygen(args []string, stdout, stderr io.Writer) error {
 	fmt.Fprintln(stdout, "  doot caller add --name \"<your name>\" --topics <topics> --public-key <public key>")
 	fmt.Fprintf(stdout, "and give you the caller id. Then set %s=%s and %s=<caller id>.\n", askKeyFileEnv, *out, askCallerEnv)
 	return nil
+}
+
+// writeKey writes a private key to a new file only you can read.
+func writeKey(path string, priv ed25519.PrivateKey) error {
+	pemBytes, err := sigv1.MarshalPrivateKey(priv)
+	if err != nil {
+		return err
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return fmt.Errorf("could not create the key file: %w", err)
+	}
+	if _, err := f.Write(pemBytes); err != nil {
+		f.Close()
+		os.Remove(path)
+		return err
+	}
+	return f.Close()
 }
 
 // loadPrivateKey reads a key file from keygen. Like ssh, it refuses a file
