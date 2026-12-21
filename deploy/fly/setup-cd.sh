@@ -33,12 +33,12 @@ This will set up automatic deploys of the main branch:
   1. Create a GitHub environment "production" that only the main branch can deploy to.
   2. Create an app-scoped Fly deploy token (this app only, valid one year) and store it as the
      environment secret FLY_API_TOKEN. It is never shown.
-  3. Store your non-secret settings as repository variables:
+  3. Store your settings as environment secrets too, because a public repository's logs are public
+     and would show your topics and notes address:
        FLY_TOML         <- $CFG
        FLY_TOPICS_YAML  <- $TOPICS
-       FLY_DEPLOY       <- on
-     (Repository variables are readable by people with write access to the repository. They hold
-      the app name, your display name, the notes repository URL and your topics, never a secret.)
+     and delete the repository variables of the same names that older versions of this script made.
+  4. Turn automatic deploys on: repository variable FLY_DEPLOY = on.
 
 MSG
 read -r -p "Go ahead? [y/N] " go
@@ -63,9 +63,12 @@ esac
 printf '%s' "$TOKEN" | gh secret set FLY_API_TOKEN --env production --repo "$REPO"
 unset TOKEN
 
-echo "3. Repository variables..."
-gh variable set FLY_TOML --repo "$REPO" < "$CFG"
-gh variable set FLY_TOPICS_YAML --repo "$REPO" < "$TOPICS"
+echo "3. Settings -> GitHub secrets FLY_TOML and FLY_TOPICS_YAML..."
+gh secret set FLY_TOML --env production --repo "$REPO" < "$CFG"
+gh secret set FLY_TOPICS_YAML --env production --repo "$REPO" < "$TOPICS"
+for old in FLY_TOML FLY_TOPICS_YAML; do gh variable delete "$old" --repo "$REPO" >/dev/null 2>&1 || true; done
+
+echo "4. Automatic deploys on..."
 gh variable set FLY_DEPLOY --repo "$REPO" --body on
 
 cat <<MSG

@@ -6,6 +6,18 @@ Every change to Doot is recorded here, newest first. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Security
+- **Fixes from a security review of the whole repository.** Each one has a test that fails without it.
+  - **Chat app, public demo.** A visitor could make the server download files from any address, freeze it for everyone with one long message, or use it as a free AI model. Messages are now rebuilt from the few fields the app uses, a question is at most 4,000 characters and a demo chat 24,000, and the limits count characters as well as requests. When the shared AI allowance runs out, the demo carries on with its script.
+  - **Chat app, hostile colleagues.** A colleague's server could get past the click rule by hiding instructions in a task id, the question you approve could contain invisible text, a task id such as `constructor` could break the page for good, and an endless reply could use up the memory. The model no longer sees task ids, the card shows exactly what is sent, a chat that cannot be shown can be cleared with one click, and replies stop at 1 MiB. The approval stamp needs the label and its metadata to agree.
+  - **Chat app, access.** Wrong passwords are limited, a password must be random as well as long, and requests from other sites are also refused by `Sec-Fetch-Site`. AI provider errors are no longer printed in full.
+  - **Hourly question limit.** A request with a key written twice was not counted. The limiter now decodes requests exactly as the A2A SDK does.
+  - **Approval queue.** One caller could fill all 100 places, and decided requests kept theirs for a day. A caller can now have 20 open requests, and a decided one makes room once the asker has seen the answer.
+  - **Secrets in notes.** Notes are scrubbed before the model reads them, so nobody can ask it to spell a key out in a form the output check would miss. The redactor also finds card numbers next to other numbers, passwords in addresses and settings, and GitLab, npm, Razorpay, SendGrid, Hugging Face, Tailscale and Fly tokens. Doot logs a warning that names the note.
+  - **Labels.** Fake approval claims split up with invisible characters are removed too. `doot ask-mcp` keeps the task id inside the markers around the colleague's text.
+  - **Session cards.** A draft whose front matter is no longer tidy, such as one with a blank line at the top, is hidden instead of served as an ordinary note.
+  - **CI.** The Fly settings are now secrets, because the public logs showed the topic names and the notes address. **Run `deploy/fly/setup-cd.sh` again before turning Fly deploys back on.** Every action is pinned to an exact commit.
+
 ### Added
 - **Chat app (task 20, `chat/`).** Ask your colleagues' Doots from a browser. An agent built with the Vercel AI SDK picks the colleague and topic, can ask several people in one step, and shows each answer with its source, date and approval. Answers that need approval appear on their own once the owner approves. Why: until now asking needed the command line, MCP or hand-written requests. Once the agent has read any colleague's reply, every further question waits for your click, so a reply cannot make your agent send something to someone else. With real colleagues configured the app needs a password (`DOOT_CHAT_PASSWORD`). The Go server is unchanged.
 - **A demo that needs no key and no server.** With nothing configured, the chat app has three made-up colleagues and lets the visitor play the owner who approves. It can be hosted on Vercel with the root directory set to `chat`.

@@ -218,6 +218,68 @@ func TestBoundedAndExpiring(t *testing.T) {
 	}
 }
 
+// Decided requests must not keep new ones out for the rest of the day.
+func TestDecidedItemsMakeRoom(t *testing.T) {
+	q, clk := newQueue(t)
+	for _, id := range []string{"a", "b", "c", "d", "e"} {
+		if err := q.Submit(ctx, item(id)); err != nil {
+			t.Fatal(err)
+		}
+		clk.Advance(time.Minute)
+	}
+	_ = q.Approve(ctx, "a", "ok") // approved, but the asker has not collected it yet
+	if err := q.Submit(ctx, item("f")); err != approval.ErrFull {
+		t.Fatalf("submit = %v, want ErrFull: an answer nobody has seen must be kept", err)
+	}
+	if got, err := q.Outcome(ctx, "caller-1", "a"); err != nil || got.FinalText != "ok" {
+		t.Fatalf("uncollected answer lost: %+v, %v", got, err)
+	}
+	if err := q.Submit(ctx, item("f")); err != nil { // now a is spent
+		t.Fatalf("submit after the answer was collected: %v", err)
+	}
+	_ = q.Reject(ctx, "b")
+	if err := q.Submit(ctx, item("g")); err != nil {
+		t.Fatalf("submit after a rejection: %v", err)
+	}
+	if n := len(q.Pending(ctx)); n != 5 {
+		t.Fatalf("pending = %d, want c, d, e, f and g", n)
+	}
+}
+
+func TestOneCallerCannotFillTheQueue(t *testing.T) {
+	q, clk := newQueue(t)
+	q.SetMaxPerCaller(2)
+	from := func(caller, id string) error {
+		it := item(id)
+		it.CallerID = caller
+		return q.Submit(ctx, it)
+	}
+	if err := from("mallory", "m1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := from("mallory", "m2"); err != nil {
+		t.Fatal(err)
+	}
+	if err := from("mallory", "m3"); err != approval.ErrFull {
+		t.Fatalf("third from one caller = %v, want ErrFull", err)
+	}
+	if err := from("bob", "b1"); err != nil {
+		t.Fatalf("another caller was kept out: %v", err)
+	}
+	// Leaving an approved answer uncollected does not free a place.
+	_ = q.Approve(ctx, "m1", "ok")
+	if err := from("mallory", "m3"); err != approval.ErrFull {
+		t.Fatalf("uncollected answer freed a place: %v", err)
+	}
+	clk.Advance(time.Minute)
+	if _, err := q.Outcome(ctx, "mallory", "m1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := from("mallory", "m3"); err != nil {
+		t.Fatalf("after collecting: %v", err)
+	}
+}
+
 func TestOutcomeBelongsToTheAsker(t *testing.T) {
 	q, clk := newQueue(t)
 	_ = q.Submit(ctx, item("t1"))

@@ -78,6 +78,14 @@ type Item struct {
 	CreatedAt time.Time
 	UpdatedAt time.Time
 	DecidedAt time.Time
+
+	collected bool // the asker has seen the decision
+}
+
+// spent reports whether nobody needs the item any more: the asker has the
+// answer, or it was rejected (a rejection reads the same as no item at all).
+func (it *Item) spent() bool {
+	return it.State == StateRejected || (it.State == StateApproved && it.collected)
 }
 
 var (
@@ -107,11 +115,12 @@ var idRE = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 // Queue is the owner's in-memory approval queue. It is bounded, and items
 // expire after ttl without activity.
 type Queue struct {
-	mu    sync.Mutex
-	max   int
-	ttl   time.Duration
-	now   func() time.Time
-	items map[string]*Item
+	mu        sync.Mutex
+	max       int
+	perCaller int // 0: no limit of its own
+	ttl       time.Duration
+	now       func() time.Time
+	items     map[string]*Item
 
 	notifier Notifier
 	recorder Recorder
@@ -124,6 +133,43 @@ func NewQueue(max int, ttl time.Duration, now func() time.Time) *Queue {
 		now = time.Now
 	}
 	return &Queue{max: max, ttl: ttl, now: now, items: map[string]*Item{}}
+}
+
+// SetMaxPerCaller limits how many open items one caller can have, so one caller
+// cannot use up the queue for everyone else. Call it before serving.
+func (q *Queue) SetMaxPerCaller(n int) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.perCaller = n
+}
+
+// hasRoomLocked reports whether callerID may add an item. When the queue is
+// full it drops the item decided longest ago that nobody needs any more; the
+// audit trail still has it. Items that wait for the owner or the asker stay.
+func (q *Queue) hasRoomLocked(callerID string) bool {
+	open := 0
+	var oldest *Item
+	for _, it := range q.items {
+		switch {
+		case !it.spent():
+			if it.CallerID == callerID {
+				open++
+			}
+		case oldest == nil || it.DecidedAt.Before(oldest.DecidedAt):
+			oldest = it
+		}
+	}
+	if q.perCaller > 0 && open >= q.perCaller {
+		return false
+	}
+	if len(q.items) < q.max {
+		return true
+	}
+	if oldest == nil {
+		return false
+	}
+	delete(q.items, oldest.ID)
+	return true
 }
 
 func (q *Queue) sweepLocked() {
@@ -153,7 +199,7 @@ func (q *Queue) Submit(_ context.Context, it Item) error {
 		q.mu.Unlock()
 		return ErrInvalid
 	}
-	if len(q.items) >= q.max {
+	if !q.hasRoomLocked(it.CallerID) {
 		q.mu.Unlock()
 		return ErrFull
 	}
@@ -301,5 +347,6 @@ func (q *Queue) Outcome(_ context.Context, callerID, id string) (Item, error) {
 		return Item{}, ErrNotFound
 	}
 	it.UpdatedAt = q.now()
+	it.collected = it.State != StatePending
 	return cp(it), nil
 }

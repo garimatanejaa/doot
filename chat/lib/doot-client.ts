@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { Role, TaskState, type Task } from "@a2a-js/sdk";
 import { ClientFactory, JsonRpcTransportFactory, type Client } from "@a2a-js/sdk/client";
-import { clean, plainId } from "./clean";
+import { clean, outgoing, plainId } from "./clean";
 import type { AskResult, Source, Topic } from "./types";
 
 // The asking side of Doot over A2A, in TypeScript. It keeps the same promises as the Go
@@ -12,6 +12,8 @@ export const MAX_QUESTION = 2000;
 const CARD_PATH = "/.well-known/agent-card.json";
 const REQUEST_TIMEOUT_MS = 100_000; // Doot gives itself at most 90 s to answer
 const CARD_TIMEOUT_MS = 10_000;
+const MAX_REPLY_BYTES = 1024 * 1024; // an answer is far smaller
+const MAX_TOPICS = 20;
 const TOPIC = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 
 /** An error whose message is written by us and safe to show. */
@@ -44,6 +46,25 @@ function isLoopback(host: string): boolean {
   return host === "localhost" || host === "[::1]" || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host);
 }
 
+/** Reads a response into memory, but gives up as soon as it grows past the limit. */
+async function limited(res: Response): Promise<Response> {
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  const reader = res.body?.getReader();
+  while (reader) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.length;
+    if (size > MAX_REPLY_BYTES) {
+      await reader.cancel();
+      throw new DootError("Their Doot sent back far more than an answer, so it was ignored.");
+    }
+    chunks.push(value);
+  }
+  const type = res.headers.get("content-type") ?? "application/json";
+  return new Response(Buffer.concat(chunks), { status: res.status, headers: { "content-type": type } });
+}
+
 /** Adds the token, and only for the colleague's own origin. */
 function guardedFetch(origin: string, token: string, base: Fetch): Fetch {
   return async (input, init) => {
@@ -54,7 +75,7 @@ function guardedFetch(origin: string, token: string, base: Fetch): Fetch {
     const res = await base(input, { ...init, headers, redirect: "error" });
     if (res.status === 401) throw new DootError("Their Doot did not accept your token. It may have been revoked.");
     if (res.status === 429) throw new DootError("You have reached their hourly question limit. Try again later.");
-    return res;
+    return limited(res);
   };
 }
 
@@ -82,7 +103,7 @@ export class DootClient {
         signal: AbortSignal.timeout(CARD_TIMEOUT_MS),
       });
       if (!res.ok) throw new DootError("Their Doot is not reachable right now.");
-      const card = await res.json();
+      const card = await (await limited(res)).json();
       const own = (card.supportedInterfaces ?? []).filter((i: { url?: string; protocolBinding?: string }) => {
         return i?.protocolBinding === "JSONRPC" && URL.canParse(i.url ?? "") && new URL(i.url!).origin === base.origin;
       });
@@ -99,15 +120,15 @@ export class DootClient {
       const card = await this.a2a.getAgentCard({ signal: AbortSignal.timeout(CARD_TIMEOUT_MS) });
       return (card.skills ?? [])
         .filter((s) => TOPIC.test(s.id))
-        .slice(0, 50)
-        .map((s) => ({ id: s.id, description: clean(s.description, 200) }));
+        .slice(0, MAX_TOPICS)
+        .map((s) => ({ id: s.id, description: clean(s.description, 120).replace(/\s+/g, " ") }));
     } catch (err) {
       throw asDootError(err);
     }
   }
 
   async ask(topic: string, question: string, signal?: AbortSignal): Promise<AskResult> {
-    const q = question.trim();
+    const q = outgoing(question);
     if (!TOPIC.test(topic)) throw new DootError("That is not a topic name.");
     if (!q) throw new DootError("The question is empty.");
     if (Array.from(q).length > MAX_QUESTION) throw new DootError(`Questions can be up to ${MAX_QUESTION} characters.`);
@@ -117,7 +138,9 @@ export class DootClient {
   /** Looks again at a question that was waiting. The server ignores the text. */
   async check(topic: string, taskId: string, signal?: AbortSignal): Promise<AskResult> {
     if (!plainId(taskId)) throw new DootError("That is not a task id.");
-    return this.send({ topic, taskId, text: "any update?", signal });
+    const r = await this.send({ topic, taskId, text: "any update?", signal });
+    if (r.taskId !== taskId) throw new DootError("Their Doot replied about a different question, so it was ignored.");
+    return r;
   }
 
   private async send(m: { topic: string; text: string; taskId?: string; signal?: AbortSignal }): Promise<AskResult> {
@@ -167,7 +190,7 @@ export class DootClient {
 
   private fromTask(t: Task, topic: string): AskResult {
     const taskId = plainId(t.id);
-    const status = clean(t.status?.message?.parts.map(partText).join("\n"), 300);
+    const status = clean(t.status?.message?.parts.map(partText).join(" "), 300).replace(/\s+/g, " ");
     switch (t.status?.state) {
       case TaskState.TASK_STATE_COMPLETED:
         break;
@@ -177,8 +200,8 @@ export class DootClient {
         return this.blank(topic, "waiting", status, taskId);
       case TaskState.TASK_STATE_REJECTED:
         return this.blank(topic, "rejected", status, taskId);
-      default:
-        return this.blank(topic, "failed", status, taskId);
+      default: // our own words: a failed reply must not bring any of theirs to the model
+        return this.blank(topic, "failed", "Their Doot could not produce an answer. Try again later.", taskId);
     }
 
     for (const art of t.artifacts) {
@@ -191,8 +214,14 @@ export class DootClient {
         ...this.blank(topic, "completed", "", taskId),
         label,
         answer,
-        // Anything but the exact approved value counts as not verified.
-        verification: meta.verification === "owner_approved" ? "owner_approved" : "not_verified",
+        // Approved only if the label and its metadata both say so. This is still their Doot's
+        // word: a hostile server can claim anything about its own owner.
+        verification:
+          meta.verification === "owner_approved" &&
+          /^Reviewed and approved by /m.test(label) &&
+          !/^Not verified by /m.test(label)
+            ? "owner_approved"
+            : "not_verified",
         grounded: meta.grounded === true,
         sources: Array.isArray(meta.sources) ? meta.sources.slice(0, 50).flatMap(readSource) : [],
       };

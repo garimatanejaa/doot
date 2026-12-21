@@ -181,7 +181,7 @@ Start-up fails with a clear message if a required value is missing or invalid, b
 | Model turns per answer / total time | 8 / 90 s (must stay 5 s under the 2 min write timeout; checked at start-up) |
 | New questions per caller | 30 per hour (configurable) |
 | Tasks per caller / idle lifetime | 100 / 24 h |
-| Pending approvals | 100 |
+| Pending approvals | 100 in all, 20 open per caller. A decided request makes room once the asker has seen the answer |
 | Owner's edited answer | 8000 characters |
 
 Known gaps and trade-offs:
@@ -191,7 +191,7 @@ Known gaps and trade-offs:
 - No pruning of old audit rows yet.
 - The owner page is plain HTTP with Basic auth: loopback or TLS only.
 - **Model provider privacy:** every question and every note the model reads is sent to the provider. On Google's free Gemini tier that content may be used to improve Google products and reviewed by people; use it only with sample notes. Use a paid key or Anthropic for real notes.
-- The output redactor (task 8b) catches common key formats, tokens, private key blocks, JWTs and card numbers only. A secret in another shape (a plain password, an unprefixed key) in a shared note can still reach an asker; keep secrets out of shared folders.
+- The redactor (task 8b) knows common key and token formats, private key blocks, JWTs, card numbers, passwords in addresses (`postgres://user:password@host`) and settings such as `password: ...` or `API_KEY=...`. Notes pass it before the model reads them, so the model cannot be asked to spell a key out in a way the output check would miss. A secret written in another way (a password in the middle of a sentence, a key split over two lines) can still get through; keep secrets out of shared folders.
 - The raw draft (before redaction) is kept in the owner's local request row and shown on the owner page so the owner can review it; only the redacted text is delivered and stored as the final text.
 - Planned, not built: session cards from the owner's local sessions (tasks 15 to 17).
 - The live model path has been exercised only against Gemini with the sample notes. No real colleague trial yet (task 13).

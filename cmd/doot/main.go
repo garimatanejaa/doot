@@ -26,6 +26,10 @@ const shutdownTimeout = 5 * time.Second
 // maxPendingApprovals bounds the temporary in-memory approval queue (task 9 replaces it).
 const maxPendingApprovals = 100
 
+// maxOpenPerCaller is how many of those one caller can have open at once, so
+// one caller cannot keep everyone else out.
+const maxOpenPerCaller = 20
+
 // agentTimeout bounds one whole answer (all model turns). It must fit inside
 // the server's write timeout with a margin; checkTimeouts enforces that.
 const agentTimeout = agent.DefaultTimeout
@@ -141,6 +145,7 @@ func runWith(ctx context.Context, env config.Env, ln, ownerLn net.Listener) erro
 	}
 	gate := policy.NewGate(db, cfg.Topics)
 	queue := approval.NewQueue(maxPendingApprovals, a2aserver.DefaultTaskTTL, time.Now)
+	queue.SetMaxPerCaller(maxOpenPerCaller)
 	queue.SetRecorder(db) // owner decisions are written to the audit trail before they take effect
 	if env.NotifyURL != "" {
 		notifier, err := approval.NewWebhookNotifier(approval.NotifierOptions{

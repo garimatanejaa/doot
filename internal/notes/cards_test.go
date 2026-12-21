@@ -5,6 +5,7 @@ import (
 	"errors"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"doot/internal/notes"
@@ -56,5 +57,31 @@ func TestUnapprovedSessionCardsAreHidden(t *testing.T) {
 		if _, err := r.Read(ctx, "sessions", p); err != nil {
 			t.Errorf("%s: %v", p, err)
 		}
+	}
+}
+
+// A card that was edited by hand and is no longer tidy is still a card.
+func TestUntidySessionCardsAreHidden(t *testing.T) {
+	dir := t.TempDir()
+	approvedLoose := strings.Replace(approvedCard, "---\n", "\n---\n", 1)
+	for p, body := range map[string]string{
+		"blank-line-first.md":   "\n" + draftCard,
+		"space-after-dashes.md": strings.Replace(draftCard, "---\n", "--- \n", 1),
+		"capital-key.md":        strings.Replace(draftCard, "source:", "Source:", 1),
+		"quoted.md":             "\n---\n\"source\": \"claude-code-session\"\nstatus: draft\n---\nx\n",
+		"no-dashes.md":          strings.TrimPrefix(draftCard, "---\n"),
+		"approved-loose.md":     approvedLoose, // cannot be read, so it cannot count as approved
+		"ok.md":                 approvedCard,
+		"about-cards.md":        "# How cards work\nEach card names its source, claude-code-session, at the top.\n",
+	} {
+		write(t, filepath.Join(dir, p), body)
+	}
+	r := notes.NewFSReader(map[string]string{"sessions": dir})
+	list, err := r.List(context.Background(), "sessions")
+	if want := []string{"about-cards.md", "ok.md"}; err != nil || !slices.Equal(list, want) {
+		t.Fatalf("list = %v, %v; want %v", list, err, want)
+	}
+	if n, err := r.Read(context.Background(), "sessions", "blank-line-first.md"); !errors.Is(err, notes.ErrNotFound) {
+		t.Fatalf("read %q, err %v", n.Body, err)
 	}
 }

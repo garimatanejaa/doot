@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"sync"
 	"time"
+
+	"github.com/a2aproject/a2a-go/v2/a2a"
 )
 
 // DefaultRatePerHour is how many new questions one caller may ask per hour
@@ -62,18 +64,7 @@ func rateLimit(l *rateLimiter, next http.Handler) http.Handler {
 		}
 		r.Body = io.NopCloser(bytes.NewReader(body))
 
-		var call struct {
-			Method string `json:"method"`
-			Params struct {
-				Message struct {
-					TaskID string `json:"taskId"`
-				} `json:"message"`
-			} `json:"params"`
-		}
-		// A body that does not parse is left for the A2A handler to reject.
-		if json.Unmarshal(body, &call) == nil &&
-			(call.Method == "SendMessage" || call.Method == "SendStreamingMessage") &&
-			call.Params.Message.TaskID == "" {
+		if startsNewQuestion(body) {
 			caller, ok := CallerFromContext(r.Context())
 			if !ok {
 				deny(w, "no_caller")
@@ -87,4 +78,27 @@ func rateLimit(l *rateLimiter, next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// startsNewQuestion reports whether body is a message that does not continue an
+// existing task. It decodes the way the A2A SDK does, into the same types in the
+// same two steps, so a body cannot look like a follow-up here and like a new
+// question there. (With a key given twice, for example, both use the same one.)
+// A body it cannot read counts as a question: the SDK refuses it anyway.
+func startsNewQuestion(body []byte) bool {
+	var call struct {
+		Method string          `json:"method"`
+		Params json.RawMessage `json:"params"`
+	}
+	if err := json.Unmarshal(body, &call); err != nil {
+		return true
+	}
+	if call.Method != "SendMessage" && call.Method != "SendStreamingMessage" {
+		return false
+	}
+	var req a2a.SendMessageRequest
+	if err := json.Unmarshal(call.Params, &req); err != nil || req.Message == nil {
+		return true
+	}
+	return req.Message.TaskID == ""
 }

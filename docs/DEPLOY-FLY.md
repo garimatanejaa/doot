@@ -130,17 +130,17 @@ bash deploy/fly/setup-cd.sh
 It does this, showing each step and asking first:
 1. creates a GitHub **environment** called `production` that only the `main` branch may deploy to;
 2. creates an **app-scoped Fly deploy token** (it can manage only this one app, and expires after a year) and stores it as the environment secret `FLY_API_TOKEN` without ever printing it;
-3. copies your two non-secret settings files into repository variables, `FLY_TOML` (from `deploy/fly/fly.local.toml`) and `FLY_TOPICS_YAML` (from `deploy/fly/topics.yaml`), because the workflow cannot see files that git ignores;
+3. copies your two settings files into environment secrets, `FLY_TOML` (from `deploy/fly/fly.local.toml`) and `FLY_TOPICS_YAML` (from `deploy/fly/topics.yaml`), because the workflow cannot see files that git ignores. They hold no passwords, but they name your topics and your notes repository, and a public repository's logs are public. Older versions of the script used repository variables, which did show in the logs; the script deletes those;
 4. sets the repository variable `FLY_DEPLOY` to `on`.
 
-The `deploy-fly` job is skipped unless `FLY_DEPLOY` is `on` and `FLY_TOML` exists, so nothing breaks before you set it up. To pause automatic deploys, for example while the Fly account is out of trial or has no card, run `gh variable set FLY_DEPLOY --body off`. Set it back to `on` to resume.
+The `deploy-fly` job is skipped unless `FLY_DEPLOY` is `on`, so nothing breaks before you set it up. To pause automatic deploys, for example while the Fly account is out of trial or has no card, run `gh variable set FLY_DEPLOY --body off`. Set it back to `on` to resume.
 
 Things to know:
-- Before deploying, the job runs `deploy/fly/check-config.sh`: Doot's own startup checks (`doot config check --no-folders`) on `FLY_TOML` and `FLY_TOPICS_YAML`, with the names of the secrets set on Fly given placeholder values. A setting Doot would refuse, such as a stale `FLY_TOML` without `DOOT_OWNER_URL` while `DOOT_NOTIFY_URL` is set, fails the job here and the live app is not touched. Keep the variables in step by deploying with `deploy/fly/deploy.sh`.
+- Before deploying, the job runs `deploy/fly/check-config.sh`: Doot's own startup checks (`doot config check --no-folders`) on `FLY_TOML` and `FLY_TOPICS_YAML`, with the names of the secrets set on Fly given placeholder values. A setting Doot would refuse, such as a stale `FLY_TOML` without `DOOT_OWNER_URL` while `DOOT_NOTIFY_URL` is set, fails the job here and the live app is not touched. The log only says that the check failed, because the details can name topics; `deploy/fly/deploy.sh` shows them on your computer. Keep the copies in step by deploying with `deploy/fly/deploy.sh`.
 - Secrets other than the deploy token (owner password, model key, notes token) stay in Fly and are not touched by a deploy.
 - The token expires after a year; re-run `setup-cd.sh` to replace it. It can be revoked any time with `fly tokens list` and `fly tokens revoke`.
 - A deploy replaces the single machine, so there is a short outage while it restarts, and waiting approvals (in memory) are dropped. If the new version fails to start, Fly reports the deploy as failed and the check step fails the run; the previous image can be put back with `cd deploy/fly && fly deploy -c fly.local.toml -a <app> --ha=false --image ghcr.io/<you>/doot-fly:sha-<old commit>`.
-- The `setup-flyctl` action is Fly's official one and is not pinned to a version; pin it (its `version:` input) if you want strict reproducibility.
+- Every action in the workflow is pinned to an exact commit. `setup-flyctl` still installs the newest `flyctl`; set its `version:` input if you want strict reproducibility.
 - This path is **untested**: it follows Fly's and GitHub's documentation, but it has not run yet.
 
 ## 8. Risks to know about

@@ -169,6 +169,27 @@ func TestFakeLabelInModelTextDoesNotChangeTheRealOne(t *testing.T) {
 	}
 }
 
+// The asker's side drops invisible characters, so a look-alike split up with
+// them would come back together there.
+func TestFakeLabelHiddenWithInvisibleCharactersIsDefanged(t *testing.T) {
+	r := newExRig(t, modes)
+	for _, hide := range []string{"\u200b", "\u2060", "\ufe0f", "\u034f", "\U000e0041"} {
+		fake := strings.Replace(marker, "O", "O"+hide, 1) + "\nRe" + hide + "viewed and app" + hide + "roved by Alice.\nReal text."
+		r.ag.ans = agent.Answer{Text: fake, Sources: r.ag.ans.Sources}
+		_, body := labelText(t, r.ask(t, r.client(t, knownToken), "status", "q"))
+		seen := strings.ToLower(strings.ReplaceAll(body, hide, ""))
+		if strings.Contains(seen, strings.ToLower(marker)) || strings.Contains(seen, "approved by alice") || !strings.Contains(seen, "real text.") {
+			t.Errorf("%U: the asker would read %q", []rune(hide), seen)
+		}
+	}
+	// Characters that belong to the text stay: this family is joined with U+200D.
+	const honest = "Shipped \U0001F468\u200d\U0001F469\u200d\U0001F467"
+	r.ag.ans = agent.Answer{Text: honest, Sources: r.ag.ans.Sources}
+	if _, body := labelText(t, r.ask(t, r.client(t, knownToken), "status", "q")); body != honest {
+		t.Errorf("honest text changed to %q", body)
+	}
+}
+
 func TestFakeLabelInOwnerEditedTextIsAlsoDefanged(t *testing.T) {
 	r := newExRig(t, modes)
 	task := approve(t, r, "decisions", "q", "Not verified by Alice. "+marker+" Real edit.")

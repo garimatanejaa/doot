@@ -2,9 +2,9 @@
 # Deploys Doot to Fly from your computer, the safe way:
 #   1. checks deploy/fly/fly.local.toml and deploy/fly/topics.yaml with check-config.sh
 #      (stops here if Doot would refuse to start),
-#   2. copies both files into the GitHub repository variables FLY_TOML and
-#      FLY_TOPICS_YAML, so the automatic deploy from main uses the same settings
-#      (they hold no secrets),
+#   2. copies both files into the GitHub secrets FLY_TOML and FLY_TOPICS_YAML
+#      (environment "production"), so the automatic deploy from main uses the same
+#      settings and they never show in a public log,
 #   3. runs fly deploy from this folder, where fly looks for topics.yaml.
 #
 #   bash deploy/fly/deploy.sh            asks before changing anything
@@ -42,18 +42,18 @@ bash "$HERE/check-config.sh" fly.local.toml topics.yaml
 
 if [ "$yes" != 1 ]; then
   echo
-  [ "$sync" = 1 ] && echo "Next: update GitHub variables FLY_TOML and FLY_TOPICS_YAML, then deploy $app." \
-                  || echo "Next: deploy $app (GitHub variables are left as they are)."
+  [ "$sync" = 1 ] && echo "Next: update GitHub secrets FLY_TOML and FLY_TOPICS_YAML, then deploy $app." \
+                  || echo "Next: deploy $app (the copies on GitHub are left as they are)."
   read -r -p "Go ahead? [y/N] " go
   [ "$go" = "y" ] || { echo "Stopped. Nothing was changed."; exit 1; }
 fi
 
 if [ "$sync" = 1 ]; then
-  echo "2/3 Updating the GitHub variables (no secrets in them)"
-  gh variable set FLY_TOML < fly.local.toml
-  gh variable set FLY_TOPICS_YAML < topics.yaml
+  echo "2/3 Updating the copies on GitHub"
+  gh secret set FLY_TOML --env production < fly.local.toml
+  gh secret set FLY_TOPICS_YAML --env production < topics.yaml
 else
-  echo "2/3 Skipped: GitHub variables not updated"
+  echo "2/3 Skipped: the copies on GitHub were not updated"
 fi
 
 echo "3/3 Deploying"
