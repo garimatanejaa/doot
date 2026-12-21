@@ -90,6 +90,8 @@ That makes your key, gives Claude Code the Doot tools and opens the pane. Then s
 
 Now tell your agent "ask Sam why they chose Postgres". It carries on working. The pane lights up when there is an answer, when a question needs your yes, and, with `doot cmux --owner http://127.0.0.1:8081`, when someone asks you. Your approval page opens beside the terminal.
 
+To try it without a colleague or an AI key, run `bash scripts/try-cmux.sh` in cmux. You play both sides, with sample notes, and nothing of yours is changed.
+
 Without cmux, `doot pane` shows the same thing in any Mac or Linux terminal. [More about the pane](docs/REFERENCE.md#cmux-and-the-doot-pane).
 
 ## Ask your own colleagues

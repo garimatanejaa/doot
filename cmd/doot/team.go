@@ -431,7 +431,11 @@ func cmuxCmd(ctx context.Context, args []string, getenv func(string) string, sys
 	case pane.NewLease(dir).Open():
 		fmt.Fprintln(stdout, "The Doot pane is already open.")
 	default:
-		if err := c.OpenDock(ctx, self, "pane"); err != nil {
+		argv := []string{self, "pane"}
+		if home := getenv(contacts.HomeEnv); home != "" {
+			argv = append([]string{"env", contacts.HomeEnv + "=" + home}, argv...) // the Dock starts a fresh shell
+		}
+		if err := c.OpenDock(ctx, argv...); err != nil {
 			fmt.Fprintln(stdout, "cmux could not open the pane (this needs cmux 0.65 or newer). Run doot pane in a split instead.")
 			return nil
 		}

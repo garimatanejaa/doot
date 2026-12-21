@@ -82,7 +82,7 @@ func TestSetupDoesEverythingOnceAndIsSafeToRepeat(t *testing.T) {
 	if want := []string{"mcp", "add", "--scope", "user", "doot", "--", "/Users/a b/bin/doot", "ask-mcp"}; !slices.Equal(f.claude[1], want) {
 		t.Errorf("claude %q", f.claude[1])
 	}
-	if want := []string{"new-pane", "--placement", "dock", "--command", "'/Users/a b/bin/doot' 'pane'"}; !slices.Equal(f.cmux[0], want) {
+	if want := []string{"new-pane", "--placement", "dock", "--command", "'env' 'DOOT_HOME=" + home + "' '/Users/a b/bin/doot' 'pane'"}; !slices.Equal(f.cmux[0], want) {
 		t.Errorf("cmux %q", f.cmux[0])
 	}
 	key, err := os.ReadFile(contacts.KeyFile(home))
