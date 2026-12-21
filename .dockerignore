@@ -12,6 +12,7 @@ deploy/.env
 deploy/topics.yaml
 docs
 *.md
+chat
 web/node_modules
 web/.next
 web/out
