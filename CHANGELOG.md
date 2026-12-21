@@ -49,6 +49,7 @@ Every change to Doot is recorded here, newest first. The format follows [Keep a 
 - `requests.final_text` now always holds the text actually delivered (after redaction), including for owner-approved and edited answers. The raw draft stays in `draft_text` for the owner's review and is never sent.
 
 ### Docs
+- **The README links to the live demo** at `https://chat-theta-weld-37.vercel.app/`, so people can try Doot without installing anything.
 - **Shorter README.** It starts with the demo and how Doot works. Every command and setting moved, unchanged, to `docs/REFERENCE.md`.
 - **Task 13 ticked as a simulated trial.** Colleague to owner: 5 questions to the live Fly app, all answered from the notes with labels and no invented dates. Owner to colleague: 5 questions to a second, local Doot with the stand-in model, which proves the path but not answer quality. A real trial with a colleague and real notes is still needed.
 - **Plan: output redactor and live session context** (branch `plan/redactor-and-session-cards`, nothing built yet). Added task 8b (scrub keys, tokens, private key blocks, JWTs and Luhn-valid card numbers from every outgoing answer, fail closed) and Phase 2 tasks 14 to 19: `doot ask` client with an MCP tool, opt-in session capture, redacted session cards, owner review before publish, stale markers, signed requests. Added hard rules 7 and 8 to `CLAUDE.md` and `docs/IMPLEMENTATION.md`, and the `internal/redact` and `internal/capture` rows to the layout. Idea borrowed from Razorpay's Hive write-up.
