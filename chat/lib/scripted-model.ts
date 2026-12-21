@@ -4,6 +4,7 @@ import type {
   LanguageModelV4Content,
   LanguageModelV4Prompt,
 } from "@ai-sdk/provider";
+import { MAX_TEXT } from "./messages";
 import type { ColleagueView } from "./types";
 import { words } from "./words";
 
@@ -66,9 +67,9 @@ function plan(prompt: LanguageModelV4Prompt, colleagues: ColleagueView[]): Langu
       : "";
 
   if (/\b(any (update|news|answer)|check again|approved yet|heard back)\b/i.test(question)) {
-    const waiting = openTasks(prompt);
-    if (waiting.length === 0) return [say("Nothing is waiting for approval.")];
-    return waiting.map((w) => call("check_answer", w));
+    const refs = openRefs(prompt);
+    if (refs.length === 0) return [say("Nothing is waiting for approval.")];
+    return refs.map((ref) => call("check_answer", { ref }));
   }
 
   const asks = route(question, colleagues);
@@ -82,9 +83,14 @@ function plan(prompt: LanguageModelV4Prompt, colleagues: ColleagueView[]): Langu
 /** Splits a question into its parts and finds the closest topic for each. */
 function route(question: string, colleagues: ColleagueView[]) {
   const asks = new Map<string, { colleague: string; topic: string; question: string }>();
+  // Single spaces only, and a few parts at most, so the time this takes stays in step with the length.
   const parts = question
-    .split(/\?|,?\s+and\s+(?=(?:who|what|when|why|how|is|are|has|does|did)\b)/i)
-    .map((p) => p.trim());
+    .slice(0, MAX_TEXT)
+    .replace(/\s+/g, " ")
+    .split(/\?|,? and (?=(?:who|what|when|why|how|is|are|has|does|did)\b)/i)
+    .map((p) => p.trim())
+    .filter(Boolean)
+    .slice(0, 4);
   for (const part of parts) {
     const asked = new Set(words(part));
     let best = { score: 0, colleague: "", topic: "" };
@@ -118,18 +124,17 @@ function toolTexts(prompt: LanguageModelV4Prompt): string[] {
   );
 }
 
-/** The state each result starts with; lib/clean.ts writes that first line. */
+/** The state each result starts with; lib/framing.ts writes that first line. */
 function resultsIn(prompt: LanguageModelV4Prompt): string[] {
   return toolTexts(prompt).flatMap((text) => /^\[(\w+)\]/.exec(text)?.[1] ?? []);
 }
 
-function openTasks(prompt: LanguageModelV4Prompt) {
-  const open = new Map<string, { colleague: string; topic: string; taskId: string }>();
-  for (const text of toolTexts(prompt)) {
-    const m = /^\[waiting\] .*?, topic (.*?)\. .*colleague "([^"]+)" and taskId "([^"]+)"/.exec(text);
-    if (m) open.set(m[3], { topic: m[1], colleague: m[2], taskId: m[3] });
-  }
-  return [...open.values()];
+/** The refs of questions still waiting, from the lines lib/framing.ts writes. */
+function openRefs(prompt: LanguageModelV4Prompt): string[] {
+  const refs = toolTexts(prompt).flatMap((t) =>
+    t.startsWith("[waiting] ") ? (/ with ref "([0-9a-f]{12})"\.$/.exec(t)?.[1] ?? []) : [],
+  );
+  return [...new Set(refs)];
 }
 
 function say(text: string): LanguageModelV4Content {

@@ -4,7 +4,7 @@ import type { AskResult, DemoDecisions } from "./types";
 // Keeps the open chat in this browser, because an approval can take hours to arrive.
 // "New chat" clears it. Storage can be missing or full, and then the chat simply is not kept.
 
-const KEY = "doot-chat-1";
+const KEY = "doot-chat-2";
 
 type Saved = {
   messages: DootMessage[];
@@ -34,5 +34,13 @@ export function save(s: Saved): void {
     localStorage.setItem(KEY, JSON.stringify(s));
   } catch {
     // Private mode or a full disk: carry on without saving.
+  }
+}
+
+export function forget(): void {
+  try {
+    localStorage.removeItem(KEY);
+  } catch {
+    // Nothing was kept.
   }
 }

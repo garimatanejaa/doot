@@ -1,25 +1,9 @@
 import { ToolLoopAgent, isStepCount, tool, type InferAgentUIMessage, type LanguageModel, type ModelMessage } from "ai";
-import { z } from "zod";
-import { forModel, holdsReply } from "./clean";
 import type { Directory } from "./directory";
-import { DootError, MAX_QUESTION } from "./doot-client";
+import { DootError } from "./doot-client";
+import { forModel, holdsReply, newMarkers, refOf } from "./framing";
+import { askInput, askResult, checkInput } from "./messages";
 import type { AskResult, ColleagueView } from "./types";
-
-const askResult: z.ZodType<AskResult> = z.object({
-  state: z.enum(["completed", "waiting", "rejected", "failed"]),
-  colleague: z.string(),
-  colleagueName: z.string(),
-  topic: z.string(),
-  taskId: z.string(),
-  answer: z.string(),
-  label: z.string(),
-  verification: z.enum(["not_verified", "owner_approved", ""]),
-  grounded: z.boolean(),
-  sources: z.array(
-    z.object({ path: z.string(), updatedAt: z.string(), stale: z.boolean(), supersededBy: z.string().optional() }),
-  ),
-  status: z.string(),
-});
 
 export type ReviewMode = "after-reply" | "always";
 
@@ -40,46 +24,49 @@ export function needsReview(messages: ModelMessage[], mode: ReviewMode): string 
       m.content.some(
         (p) =>
           p.type === "tool-result" &&
-          (p.output.type !== "text" || holdsReply(p.output.value)) &&
-          p.output.type !== "execution-denied",
+          p.output.type !== "execution-denied" &&
+          (p.output.type !== "text" || holdsReply(p.output.value)),
       ),
   );
   return read ? "Your agent has read a colleague's reply, so check what it sends next." : null;
 }
 
-/**
- * True if this task id came back from this colleague as waiting, earlier in the conversation.
- * Without this check a steered model could hide words in a made-up task id and send them out
- * through check_answer, which needs no click.
- */
-export function isWaiting(messages: ModelMessage[], colleague: string, taskId: string): boolean {
-  return messages.some(
-    (m) =>
-      m.role === "tool" &&
-      m.content.some(
-        (p) =>
-          p.type === "tool-result" &&
-          p.output.type === "text" &&
-          p.output.value.startsWith("[waiting] ") &&
-          p.output.value.includes(`colleague "${colleague}" and taskId "${taskId}"`),
-      ),
-  );
-}
+type AgentOptions = {
+  model: LanguageModel;
+  directory: Directory;
+  review: ReviewMode;
+  /** Results already in the conversation. Those still waiting can be looked at again. */
+  results?: AskResult[];
+  maxSteps?: number;
+};
 
-export function createDootAgent(o: { model: LanguageModel; directory: Directory; review: ReviewMode }) {
-  const failed = (colleague: string, topic: string, err: unknown): AskResult => ({
-    state: "failed",
-    colleague,
-    colleagueName: o.directory.views().find((c) => c.id === colleague)?.name ?? colleague,
-    topic,
-    taskId: "",
-    answer: "",
-    label: "",
-    verification: "",
-    grounded: false,
-    sources: [],
-    status: err instanceof DootError ? err.message : "Something went wrong while asking.",
-  });
+export function createDootAgent(o: AgentOptions) {
+  const markers = newMarkers();
+  // check_answer takes a ref made here, never a task id. A steered model could otherwise hide
+  // words in a made-up id and send them out, because looking again needs no click.
+  const waiting = new Map<string, AskResult>();
+  const remember = (r: AskResult) => {
+    if (r.state === "waiting") waiting.set(refOf(r), r);
+    return r;
+  };
+  o.results?.forEach(remember);
+
+  const failed = (colleague: string, topic: string, err: unknown): AskResult => {
+    const known = o.directory.views().find((c) => c.id === colleague);
+    return {
+      state: "failed",
+      colleague: known?.id ?? "unknown",
+      colleagueName: known?.name ?? "That colleague",
+      topic: known?.topics.some((t) => t.id === topic) ? topic : "unknown",
+      taskId: "",
+      answer: "",
+      label: "",
+      verification: "",
+      grounded: false,
+      sources: [],
+      status: err instanceof DootError ? err.message : "Something went wrong while asking.",
+    };
+  };
 
   return new ToolLoopAgent({
     model: o.model,
@@ -88,39 +75,31 @@ export function createDootAgent(o: { model: LanguageModel; directory: Directory;
       ask_colleague: tool({
         description:
           "Send one question to one colleague's Doot agent. It answers only from notes that colleague chose to share. Some topics need the colleague's approval first; then the result says it is waiting.",
-        inputSchema: z.object({
-          colleague: z.string().max(32).describe("The colleague's id from the list"),
-          topic: z.string().max(64).describe("One of that colleague's topic ids"),
-          question: z.string().min(1).max(MAX_QUESTION).describe("One clear question that makes sense on its own"),
-        }),
+        inputSchema: askInput,
         outputSchema: askResult,
         execute: async ({ colleague, topic, question }, { abortSignal }) => {
           try {
-            return await o.directory.clientFor(colleague, topic).ask(topic, question, abortSignal);
+            return remember(await o.directory.clientFor(colleague, topic).ask(topic, question, abortSignal));
           } catch (err) {
             return failed(colleague, topic, err);
           }
         },
-        toModelOutput: ({ output }) => ({ type: "text", value: forModel(output) }),
+        toModelOutput: ({ output }) => ({ type: "text", value: forModel(output, markers) }),
       }),
       check_answer: tool({
         description: "Look again at a question that was waiting for a colleague's approval.",
-        inputSchema: z.object({
-          colleague: z.string().max(32),
-          topic: z.string().max(64),
-          taskId: z.string().max(128).describe("The taskId from the waiting result"),
-        }),
+        inputSchema: checkInput,
         outputSchema: askResult,
-        execute: async ({ colleague, topic, taskId }, { abortSignal, messages }) => {
+        execute: async ({ ref }, { abortSignal }) => {
+          const r = waiting.get(ref);
+          if (!r) return failed("", "", new DootError("That question is not waiting for an answer."));
           try {
-            if (!isWaiting(messages, colleague, taskId))
-              throw new DootError("That question is not waiting for an answer.");
-            return await o.directory.clientFor(colleague, topic).check(topic, taskId, abortSignal);
+            return await o.directory.clientFor(r.colleague, r.topic).check(r.topic, r.taskId, abortSignal);
           } catch (err) {
-            return failed(colleague, topic, err);
+            return failed(r.colleague, r.topic, err);
           }
         },
-        toModelOutput: ({ output }) => ({ type: "text", value: forModel(output) }),
+        toModelOutput: ({ output }) => ({ type: "text", value: forModel(output, markers) }),
       }),
     },
     toolApproval: {
@@ -129,12 +108,20 @@ export function createDootAgent(o: { model: LanguageModel; directory: Directory;
         return reason ? { type: "user-approval", reason } : undefined;
       },
     },
-    stopWhen: isStepCount(6),
+    stopWhen: isStepCount(o.maxSteps ?? 6),
     maxOutputTokens: 2048,
+    // Messages are rebuilt without files, so there is never anything to download.
+    experimental_download: async (files) => {
+      if (files.length > 0) throw new Error("this app does not open files");
+      return [];
+    },
+    // Without this the AI SDK prints the whole error, which can hold the conversation.
+    onError: () => {},
   });
 }
 
-export type DootMessage = InferAgentUIMessage<ReturnType<typeof createDootAgent>>;
+/** scripted: the demo answered with its script because its AI allowance was used up. */
+export type DootMessage = InferAgentUIMessage<ReturnType<typeof createDootAgent>, { scripted?: boolean }>;
 
 function instructions(colleagues: ColleagueView[]): string {
   const list = colleagues

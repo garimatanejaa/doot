@@ -4,6 +4,7 @@ import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, lastAssistantMessageIsCompleteWithApprovalResponses } from "ai";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { DootMessage, ReviewMode } from "@/lib/agent";
+import { keyOf, outgoing } from "@/lib/clean";
 import { load, save } from "@/lib/saved";
 import type { AskResult, DemoDecision, DemoDecisions, Setup } from "@/lib/types";
 import Colleagues from "./Colleagues";
@@ -77,15 +78,15 @@ export default function Chat() {
     }).catch(() => null);
     if (!res?.ok) return; // still waiting as far as we know; the next look may work
     const next: AskResult = await res.json();
-    if (next.state !== "waiting") setLater((all) => ({ ...all, [r.taskId]: next }));
+    if (next.state !== "waiting") setLater((all) => ({ ...all, [keyOf(r)]: next }));
   }, []);
 
   const answers = messages.flatMap((m) => m.parts).filter(isAnswer);
   // Tasks the agent looked at again itself: that later result stands in for the waiting one.
   const answeredBelow = new Set(
     answers.flatMap((p) =>
-      p.type === "tool-check_answer" && p.output.state !== "waiting" && !later[p.output.taskId]
-        ? [p.output.taskId]
+      p.type === "tool-check_answer" && p.output.state !== "waiting" && !later[keyOf(p.output)]
+        ? [keyOf(p.output)]
         : [],
     ),
   );
@@ -93,14 +94,14 @@ export default function Chat() {
   // Once the agent is idle, put late answers into the conversation itself. The agent then
   // knows them, and the rule about questions sent after reading a reply covers them too.
   // setMessages renders again even when nothing changed, so call it only when an answer is due.
-  const isDue = (p: Part) => isAnswer(p) && p.output.state === "waiting" && later[p.output.taskId] !== undefined;
+  const isDue = (p: Part) => isAnswer(p) && p.output.state === "waiting" && later[keyOf(p.output)] !== undefined;
   const due = !busy && answers.some(isDue);
   useEffect(() => {
     if (!due) return;
     setMessages((all) =>
       all.map((m) => ({
         ...m,
-        parts: m.parts.map((p) => (isAnswer(p) && isDue(p) ? { ...p, output: later[p.output.taskId] } : p)),
+        parts: m.parts.map((p) => (isAnswer(p) && isDue(p) ? { ...p, output: later[keyOf(p.output)] } : p)),
       })),
     );
   });
@@ -109,12 +110,12 @@ export default function Chat() {
   const waiting = answers.flatMap((p) =>
     p.type === "tool-ask_colleague" &&
     p.output.state === "waiting" &&
-    !later[p.output.taskId] &&
-    !answeredBelow.has(p.output.taskId)
+    !later[keyOf(p.output)] &&
+    !answeredBelow.has(keyOf(p.output))
       ? [p.output]
       : [],
   );
-  const waitingKey = waiting.map((w) => w.taskId).join();
+  const waitingKey = waiting.map(keyOf).join();
   const waitingNow = useRef(waiting);
   waitingNow.current = waiting;
   useEffect(() => {
@@ -158,7 +159,7 @@ export default function Chat() {
     if (p.type === "text") {
       if (!p.text) return null;
       // The agent wrote this before a waiting answer arrived, so say so instead of contradicting the slip.
-      const arrived = m.parts.flatMap((x) => (isAnswer(x) && later[x.output.taskId] ? [x.output.colleagueName] : []));
+      const arrived = m.parts.flatMap((x) => (isAnswer(x) && later[keyOf(x.output)] ? [x.output.colleagueName] : []));
       return (
         <div key={key} className={arrived.length > 0 ? "says quiet" : "says"}>
           {arrived.length > 0 && <p>Written before {[...new Set(arrived)].join(" and ")} replied:</p>}
@@ -167,15 +168,18 @@ export default function Chat() {
       );
     }
     if (p.type !== "tool-ask_colleague" && p.type !== "tool-check_answer") return null;
-    const question = p.type === "tool-ask_colleague" ? p.input?.question : undefined;
+    const question = p.type === "tool-ask_colleague" ? outgoing(p.input?.question) : undefined;
 
     switch (p.state) {
       case "approval-requested":
         if (p.type !== "tool-ask_colleague") return null;
+        if (m !== messages.at(-1)) return <NotSent key={key} question={question} />; // you moved on without sending it
         return (
           <section key={key} className="outgoing" aria-label="Question waiting for you">
-            <h3>Send this to {nameOf(p.input.colleague)}?</h3>
-            <blockquote>{p.input.question}</blockquote>
+            <h3>
+              Send this to {nameOf(p.input.colleague)} about {p.input.topic.replaceAll("-", " ")}?
+            </h3>
+            <blockquote>{question}</blockquote>
             <p>{p.approval.requestReason}</p>
             <div className="row">
               <button
@@ -192,10 +196,10 @@ export default function Chat() {
           </section>
         );
       case "output-available": {
-        const r = later[p.output.taskId] ?? p.output;
+        const r = later[keyOf(p.output)] ?? p.output;
         const who = r.colleagueName;
-        if (p.type === "tool-check_answer" && later[r.taskId]) return null; // shown where it was first asked
-        if (r.state === "waiting" && (p.type === "tool-check_answer" || answeredBelow.has(r.taskId))) {
+        if (p.type === "tool-check_answer" && later[keyOf(r)]) return null; // shown where it was first asked
+        if (r.state === "waiting" && (p.type === "tool-check_answer" || answeredBelow.has(keyOf(r)))) {
           return (
             <p key={key} className="quiet">
               {p.type === "tool-check_answer"
@@ -220,11 +224,7 @@ export default function Chat() {
         );
       }
       case "output-denied":
-        return (
-          <p key={key} className="quiet">
-            Not sent: {question}
-          </p>
-        );
+        return <NotSent key={key} question={question} />;
       case "output-error":
         return (
           <p key={key} className="quiet">
@@ -234,7 +234,7 @@ export default function Chat() {
       default:
         return (
           <p key={key} className="quiet" role="status">
-            Asking {nameOf(p.input?.colleague)}…
+            Asking {nameOf(p.type === "tool-ask_colleague" ? p.input?.colleague : undefined)}…
           </p>
         );
     }
@@ -291,6 +291,9 @@ export default function Chat() {
               </h2>
             ) : (
               <div key={m.id} className="answer">
+                {m.metadata?.scripted && (
+                  <p className="quiet">A script picked whom to ask. The demo has used up its AI allowance for now.</p>
+                )}
                 {m.parts.map((p, i) => renderPart(p, `${m.id}-${i}`, m))}
               </div>
             ),
@@ -356,6 +359,10 @@ export default function Chat() {
       </main>
     </div>
   );
+}
+
+function NotSent({ question }: { question?: string }) {
+  return <p className="quiet">Not sent: {question}</p>;
 }
 
 function isAnswer(p: Part): p is Extract<Part, { state: "output-available"; output: AskResult }> {
