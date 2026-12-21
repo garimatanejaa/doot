@@ -1,0 +1,501 @@
+/* The look comes from India's blue inland letter: replies are pale blue slips, and the
+   owner's approval is a violet rubber stamp. Only an approved answer gets the stamp. */
+:root {
+  --page: #ffffff;
+  --ink: #14213f;
+  --soft: #4f5f82;
+  --rule: #ccd6ea;
+  --slip: #e2edf9;
+  --slip-edge: #a9c3e4;
+  --post: #2f55c8;
+  --on-post: #ffffff;
+  --stamp: #6a3aa8;
+  --caution: #a52a1c;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #0e1626;
+    --ink: #e4ebf9;
+    --soft: #9dadcf;
+    --rule: #2b3a59;
+    --slip: #192846;
+    --slip-edge: #3b5480;
+    --post: #8eaaff;
+    --on-post: #0e1626;
+    --stamp: #c3a2f2;
+    --caution: #ff9d8c;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--ink);
+  font:
+    400 1.0625rem/1.5 "Anek Latin Variable",
+    system-ui,
+    sans-serif;
+}
+h1,
+h2,
+h3,
+h4,
+p,
+ul,
+blockquote,
+pre {
+  margin: 0;
+  padding: 0;
+}
+ul {
+  list-style: none;
+}
+button,
+textarea,
+input {
+  font: inherit;
+  color: inherit;
+}
+:focus-visible {
+  outline: 3px solid var(--post);
+  outline-offset: 2px;
+}
+
+button {
+  padding: 0.35rem 0.9rem;
+  border: 1px solid var(--slip-edge);
+  border-radius: 4px;
+  background: var(--page);
+  cursor: pointer;
+}
+button:hover:not(:disabled) {
+  border-color: var(--post);
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+button.primary {
+  background: var(--post);
+  border-color: var(--post);
+  color: var(--on-post);
+  font-weight: 600;
+}
+textarea {
+  width: 100%;
+  padding: 0.5rem 0.7rem;
+  border: 1px solid var(--slip-edge);
+  border-radius: 4px;
+  background: var(--page);
+  resize: vertical;
+}
+::placeholder {
+  color: var(--soft);
+  opacity: 1;
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+.caution {
+  color: var(--caution);
+}
+.quiet {
+  color: var(--soft);
+}
+.hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.skip {
+  position: absolute;
+  left: -999px;
+}
+.skip:focus {
+  left: 0.5rem;
+  top: 0.5rem;
+  z-index: 2;
+  padding: 0.4rem 0.8rem;
+  background: var(--post);
+  color: var(--on-post);
+}
+
+/* Layout */
+.frame {
+  display: grid;
+  grid-template-columns: 17rem minmax(0, 1fr);
+  min-height: 100dvh;
+}
+aside {
+  position: sticky;
+  top: 0;
+  height: 100dvh;
+  overflow-y: auto;
+  padding: 1.25rem 1.25rem 2rem;
+  border-right: 1px solid var(--rule);
+}
+.brand {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 1.75rem;
+}
+.wordmark {
+  font-size: 1.9rem;
+  font-weight: 800;
+  font-stretch: 75%;
+  line-height: 1;
+  color: var(--post);
+}
+.people-toggle > summary {
+  margin-bottom: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.people > li {
+  margin-bottom: 1.15rem;
+}
+.people h3 {
+  font-size: 1.0625rem;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.people p {
+  font-size: 0.95rem;
+  color: var(--soft);
+}
+.people p.caution {
+  color: var(--caution);
+}
+.people ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.4rem;
+}
+.people ul button {
+  padding: 0.1rem 0.55rem;
+  font-size: 0.95rem;
+  background: var(--slip);
+  border-color: transparent;
+}
+.about {
+  padding-top: 1rem;
+  border-top: 1px solid var(--rule);
+  font-size: 0.95rem;
+  color: var(--soft);
+}
+.about a {
+  color: var(--post);
+}
+
+main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.thread,
+form {
+  width: min(100% - 2.5rem, 44rem);
+  margin-inline: auto;
+}
+.thread {
+  flex: 1;
+  padding: 2.5rem 0 1.5rem;
+}
+
+/* Opening screen */
+.start h1 {
+  max-width: 13ch;
+  margin-top: 6vh;
+  font-size: clamp(2.4rem, 6.5vw, 4rem);
+  font-weight: 750;
+  font-stretch: 80%;
+  line-height: 0.98;
+  letter-spacing: -0.015em;
+  text-wrap: balance;
+}
+.start > p {
+  max-width: 56ch;
+  margin: 1.1rem 0 2rem;
+  font-size: 1.15rem;
+  color: var(--soft);
+}
+.start ul {
+  border-top: 1px solid var(--rule);
+}
+.start li button {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.2rem 1.5rem;
+  flex-wrap: wrap;
+  width: 100%;
+  padding: 0.75rem 0.25rem;
+  border: 0;
+  border-bottom: 1px solid var(--rule);
+  border-radius: 0;
+  text-align: left;
+  font-weight: 550;
+}
+.start li button:hover {
+  background: var(--slip);
+}
+.start small {
+  font-size: 0.95rem;
+  font-weight: 400;
+  color: var(--soft);
+}
+
+/* Conversation */
+.asked {
+  margin: 2.25rem 0 0.9rem;
+  font-size: 1.45rem;
+  font-weight: 650;
+  font-stretch: 90%;
+  line-height: 1.2;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.asked:first-child {
+  margin-top: 0;
+}
+.answer {
+  display: grid;
+  gap: 0.9rem;
+}
+.says,
+.reply {
+  display: grid;
+  gap: 0.6rem;
+  overflow-wrap: anywhere;
+}
+.says ul,
+.reply ul {
+  list-style: disc;
+  padding-left: 1.2rem;
+}
+.reply p,
+.says p {
+  white-space: pre-line;
+}
+code {
+  font-size: 0.92em;
+}
+
+.slip {
+  display: grid;
+  gap: 0.8rem;
+  padding: 1rem 1.15rem 1.1rem;
+  background: var(--slip);
+  border: 1px solid var(--slip-edge);
+}
+.slip h3 {
+  font-size: 1.0625rem;
+  font-weight: 650;
+}
+.slip .sent {
+  font-size: 0.95rem;
+  color: var(--soft);
+}
+.slip .reply {
+  font-size: 1.15rem;
+}
+.slip footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 1rem;
+}
+.proof {
+  min-width: 0;
+  font-size: 0.95rem;
+  color: var(--soft);
+  overflow-wrap: anywhere;
+}
+.proof strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+.proof .caution {
+  color: var(--caution);
+}
+.proof summary {
+  cursor: pointer;
+  width: fit-content;
+}
+.proof pre {
+  margin-top: 0.4rem;
+  font: inherit;
+  white-space: pre-wrap;
+}
+.slip[data-state="waiting"],
+.slip[data-state="rejected"],
+.slip[data-state="failed"] {
+  background: none;
+  border-style: dashed;
+}
+
+.stamp {
+  flex: none;
+  max-width: 11rem;
+  padding: 0.35rem 0.7rem 0.3rem;
+  border: 3px double var(--stamp);
+  border-radius: 6px;
+  color: var(--stamp);
+  font-size: 1.3rem;
+  font-weight: 750;
+  font-stretch: 75%;
+  line-height: 1;
+  text-align: center;
+  rotate: -4deg;
+  animation: press 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.2);
+}
+.stamp span {
+  display: block;
+  margin-bottom: 0.1rem;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+.stamp.empty {
+  border: 2px dashed var(--slip-edge);
+  color: var(--soft);
+  font-size: 1.05rem;
+  font-weight: 600;
+  rotate: none;
+  animation: none;
+}
+@keyframes press {
+  from {
+    scale: 1.7;
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .stamp {
+    animation: none;
+  }
+}
+
+.desk,
+.outgoing {
+  display: grid;
+  gap: 0.6rem;
+  padding: 1rem 1.15rem;
+  border: 1px solid var(--stamp);
+  background: var(--page);
+}
+.outgoing {
+  border-color: var(--post);
+}
+.desk h4,
+.outgoing h3 {
+  font-size: 1.0625rem;
+  font-weight: 650;
+}
+.desk p,
+.outgoing p,
+.desk label {
+  font-size: 0.95rem;
+  color: var(--soft);
+}
+.desk .primary {
+  background: var(--stamp);
+  border-color: var(--stamp);
+}
+.outgoing blockquote {
+  font-size: 1.15rem;
+  overflow-wrap: anywhere;
+}
+.alert {
+  margin-top: 1rem;
+  padding: 0.7rem 1rem;
+  border: 1px solid var(--caution);
+  color: var(--caution);
+}
+
+/* Keeps the newest part of the chat clear of the question box. */
+.end,
+.desk {
+  scroll-margin-bottom: 8.5rem;
+}
+
+/* Question box */
+form {
+  position: sticky;
+  bottom: 0;
+  padding: 0.75rem 0 1rem;
+  background: var(--page);
+  border-top: 1px solid var(--rule);
+}
+.composer {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.6rem;
+}
+.composer textarea {
+  field-sizing: content;
+  max-height: 10rem;
+  resize: none;
+}
+.composer button {
+  padding-block: 0.55rem;
+}
+.check {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.55rem;
+  font-size: 0.95rem;
+  color: var(--soft);
+}
+
+@media (max-width: 52rem) {
+  .frame {
+    display: flex;
+    flex-direction: column;
+  }
+  aside {
+    position: static;
+    height: auto;
+    padding: 0.9rem 1.25rem;
+    border-right: 0;
+    border-bottom: 1px solid var(--rule);
+  }
+  .brand {
+    margin-bottom: 0.5rem;
+  }
+  .people-toggle > summary {
+    margin-bottom: 0.4rem;
+  }
+  .about {
+    padding-top: 0;
+    border-top: 0;
+  }
+  main {
+    flex: 1;
+  }
+  .thread {
+    padding-top: 1.5rem;
+  }
+  .start h1 {
+    margin-top: 0;
+  }
+}
+@media (max-width: 30rem) {
+  .slip footer {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .stamp {
+    align-self: flex-end;
+  }
+}

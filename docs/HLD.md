@@ -53,6 +53,7 @@ Two listeners, deliberately separate. The **public** one serves other people's a
 | A2A server | `internal/a2aserver` | Agent card, bearer-token auth, limits, the request executor, labeling, task store |
 | Approval | `internal/approval` | The owner's queue, the review page, the webhook notifier |
 | Persistence | `internal/store` | SQLite: callers, requests, append-only audit log, export |
+| Chat app (asking side) | `chat/` (Next.js, Vercel AI SDK) | A person asks colleagues' Doots from a browser. A separate program with its own hosting; it reaches a Doot only over A2A, like any other caller |
 | Home page | `web/` (Next.js source), `internal/web` | A generic public page at `/`, built to static files and embedded in the binary; no Node at runtime |
 
 Packages import downward only; nothing imports `cmd/doot`. `a2aserver` and `approval` never import each other: `cmd/doot` joins them with a small adapter.
@@ -205,4 +206,6 @@ Known gaps and trade-offs:
 | One provider-neutral loop with thin model backends | Safety logic stays in one place and is tested once; adding a provider cannot weaken it |
 | Separate owner listener | The owner's controls never share an address, auth scheme or exposure with callers |
 | Audit written before acting, enforced by database triggers | An unrecorded answer is worse than a failed one |
+| The chat app is a separate TypeScript program, not part of the server | The server stays small and keeps every safety check. The AI SDK is used where it helps most: streaming, tool calls and asking the person before a question is sent |
+| In the chat app, reading any reply means later questions need a click | A reply is untrusted text that could steer the asker's model. The rule is in code, so no wording can switch it off |
 | Only the standard library plus listed SDKs | Fewer dependencies to trust; extra modules (YAML, SQLite driver, Gemini SDK) are explained in `IMPLEMENTATION.md` |

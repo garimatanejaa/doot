@@ -36,6 +36,7 @@ This will set up automatic deploys of the main branch:
   3. Store your non-secret settings as repository variables:
        FLY_TOML         <- $CFG
        FLY_TOPICS_YAML  <- $TOPICS
+       FLY_DEPLOY       <- on
      (Repository variables are readable by people with write access to the repository. They hold
       the app name, your display name, the notes repository URL and your topics, never a secret.)
 
@@ -65,6 +66,7 @@ unset TOKEN
 echo "3. Repository variables..."
 gh variable set FLY_TOML --repo "$REPO" < "$CFG"
 gh variable set FLY_TOPICS_YAML --repo "$REPO" < "$TOPICS"
+gh variable set FLY_DEPLOY --repo "$REPO" --body on
 
 cat <<MSG
 
@@ -73,5 +75,6 @@ Done. From now on, every push to main that passes the tests and image checks dep
   To deploy now without a new commit:  GitHub, Actions, CI, Run workflow, branch main.
   To see what is set:                  gh secret list --env production --repo $REPO ; gh variable list --repo $REPO
   If you change topics or settings:    run this script again so GitHub gets the new copies.
+  To pause automatic deploys:          gh variable set FLY_DEPLOY --body off --repo $REPO
   The token expires in a year:         run this script again to replace it.
 MSG

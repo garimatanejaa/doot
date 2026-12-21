@@ -130,9 +130,10 @@ bash deploy/fly/setup-cd.sh
 It does this, showing each step and asking first:
 1. creates a GitHub **environment** called `production` that only the `main` branch may deploy to;
 2. creates an **app-scoped Fly deploy token** (it can manage only this one app, and expires after a year) and stores it as the environment secret `FLY_API_TOKEN` without ever printing it;
-3. copies your two non-secret settings files into repository variables, `FLY_TOML` (from `deploy/fly/fly.local.toml`) and `FLY_TOPICS_YAML` (from `deploy/fly/topics.yaml`), because the workflow cannot see files that git ignores.
+3. copies your two non-secret settings files into repository variables, `FLY_TOML` (from `deploy/fly/fly.local.toml`) and `FLY_TOPICS_YAML` (from `deploy/fly/topics.yaml`), because the workflow cannot see files that git ignores;
+4. sets the repository variable `FLY_DEPLOY` to `on`.
 
-Until those variables exist, the `deploy-fly` job is skipped, so nothing breaks before you set it up.
+The `deploy-fly` job is skipped unless `FLY_DEPLOY` is `on` and `FLY_TOML` exists, so nothing breaks before you set it up. To pause automatic deploys, for example while the Fly account is out of trial or has no card, run `gh variable set FLY_DEPLOY --body off`. Set it back to `on` to resume.
 
 Things to know:
 - Before deploying, the job runs `deploy/fly/check-config.sh`: Doot's own startup checks (`doot config check --no-folders`) on `FLY_TOML` and `FLY_TOPICS_YAML`, with the names of the secrets set on Fly given placeholder values. A setting Doot would refuse, such as a stale `FLY_TOML` without `DOOT_OWNER_URL` while `DOOT_NOTIFY_URL` is set, fails the job here and the live app is not touched. Keep the variables in step by deploying with `deploy/fly/deploy.sh`.

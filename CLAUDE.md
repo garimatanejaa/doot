@@ -1,6 +1,6 @@
 # Doot
 
-Doot lets one person's AI agent ask a colleague's AI agent a question over A2A, with the owner controlling what is shared. This repo is the Phase 1 Go backend.
+Doot lets one person's AI agent ask a colleague's AI agent a question over A2A, with the owner controlling what is shared. This repo is the Go backend, plus the chat app for asking (`chat/`).
 
 ## Read first
 - `docs/IMPLEMENTATION.md` for the rules, layout, request flow, work plan and working rules.
@@ -24,6 +24,8 @@ Do NOT run `git init`, `git add`, `git commit` or `git push`, and do not create 
 go vet ./...
 go test ./... -race
 go run ./cmd/doot
+cd chat && npm run typecheck && npm test    # the chat app (chat/README.md)
+cd chat && npm run test:e2e                 # the chat app's client against the real Go server
 ```
 
 ## Conventions
