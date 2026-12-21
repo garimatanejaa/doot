@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"regexp"
 	"sort"
 	"strings"
@@ -20,6 +21,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"doot/internal/notes"
+	"doot/internal/redact"
 )
 
 // Source is a note an answer was drawn from.
@@ -205,7 +207,10 @@ func plainReason(s string) string {
 	return ""
 }
 
-// recorder remembers which notes were successfully read.
+// recorder remembers which notes were successfully read, and scrubs each one
+// before the model sees it. The output redactor alone is not enough: a question
+// could ask the model to spell a key out letter by letter, which no pattern
+// matches. A model that never saw the key cannot do that.
 type recorder struct {
 	notes.Reader
 	mu   sync.Mutex
@@ -214,13 +219,24 @@ type recorder struct {
 
 func (r *recorder) Read(ctx context.Context, topic, p string) (notes.Note, error) {
 	n, err := r.Reader.Read(ctx, topic, p)
-	if err == nil {
-		r.mu.Lock()
-		r.seen[n.Path] = Source{Path: n.Path, UpdatedAt: n.UpdatedAt, Superseded: n.Superseded,
-			SupersededBy: n.SupersededBy, ReviewBy: n.ReviewBy}
-		r.mu.Unlock()
+	if err != nil {
+		return n, err
 	}
-	return n, err
+	body, matched, err := redact.Scrub(n.Body)
+	if err != nil {
+		return notes.Note{}, notes.ErrDenied // could not be checked, so the model does not get it
+	}
+	if n.Body = body; len(matched) > 0 {
+		// Rule names and counts only, so the owner can clean the note up.
+		file, _, _ := redact.Scrub(n.Path)
+		slog.Warn("a shared note holds what looks like a secret; the model gets it redacted",
+			"topic", topic, "note", file, "rules", redact.Count(matched))
+	}
+	r.mu.Lock()
+	r.seen[n.Path] = Source{Path: n.Path, UpdatedAt: n.UpdatedAt, Superseded: n.Superseded,
+		SupersededBy: n.SupersededBy, ReviewBy: n.ReviewBy}
+	r.mu.Unlock()
+	return n, nil
 }
 
 func (r *recorder) sources() []Source {

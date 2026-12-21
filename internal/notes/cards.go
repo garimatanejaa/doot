@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"io"
 	"os"
+	"regexp"
 	"strings"
 	"time"
 
@@ -19,6 +20,9 @@ const sessionSource = "claude-code-session"
 
 // cardHeadBytes is how much of a file List reads to find the front matter.
 const cardHeadBytes = 16 << 10
+
+// cardTopBytes is how far down hiddenCard looks for a card's source line.
+const cardTopBytes = 2 << 10
 
 // frontMatter parses YAML front matter at the start of data. ok is false when
 // there is none; malformed is true when it starts like front matter but cannot
@@ -41,20 +45,22 @@ func frontMatter(data []byte) (fm map[string]any, block []byte, ok, malformed bo
 	return fm, block, true, false
 }
 
-// hiddenCard reports whether data starts like a session card that is not approved.
+// cardSourceRE finds the line that marks a session card, however it is written.
+var cardSourceRE = regexp.MustCompile(`(?im)^[^\S\n]*["']?source["']?[^\S\n]*:[^\S\n]*["']?` + sessionSource)
+
+// hiddenCard reports whether data is a session card that is not approved. Only
+// tidy front matter that says approved lets a card through. A file that still
+// looks like a card near its top but is not tidy (a blank line before the ---,
+// for example) is hidden, because nobody can tell whether the owner approved it.
 func hiddenCard(data []byte) bool {
 	fm, block, ok, malformed := frontMatter(data)
-	if !ok {
-		return false
+	if malformed && bytes.Contains(block, []byte(sessionSource)) {
+		return true
 	}
-	if malformed {
-		return bytes.Contains(block, []byte(sessionSource)) // fail closed
+	if ok && !malformed && fm["source"] == sessionSource {
+		return fm["status"] != "approved"
 	}
-	if src, _ := fm["source"].(string); src != sessionSource {
-		return false
-	}
-	status, _ := fm["status"].(string)
-	return status != "approved"
+	return cardSourceRE.Match(data[:min(len(data), cardTopBytes)])
 }
 
 // staleMarkers reads superseded, superseded_by and review_by from a note.

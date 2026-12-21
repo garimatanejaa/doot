@@ -83,6 +83,64 @@ func TestEachRuleIsRedacted(t *testing.T) {
 	}
 }
 
+// A card number is found next to other numbers, whatever they are.
+func TestCardNumbersBesideOtherNumbers(t *testing.T) {
+	const r = "[redacted:card_number]"
+	for in, want := range map[string]string{
+		"card 4111 1111 1111 1111 123":                 "card " + r + " 123",
+		"card 4111111111111111 123":                    "card " + r + " 123",
+		"order 1042 4111 1111 1111 1111":               "order 1042 " + r,
+		"4111 1111 1111 1111 5500 0000 0000 0004":      r,
+		"amex 3782 822463 10005 1234":                  "amex " + r + " 1234",
+		"pay 5500-0000-0000-0004-987 today":            "pay " + r + "-987 today",
+		"4111 1111 1111 1111 and 5500 0000 0000 0004.": r + " and " + r + ".",
+	} {
+		out, _, err := redact.Scrub(in)
+		if err != nil || out != want {
+			t.Errorf("%q -> %q (%v), want %q", in, out, err, want)
+		}
+	}
+}
+
+func TestPasswordsAndMoreTokens(t *testing.T) {
+	for _, tc := range []struct{ in, want, rule string }{
+		{"postgres://app:S3cretPw!@db.internal:5432/prod", "postgres://app:[redacted:url_password]@db.internal:5432/prod", "url_password"},
+		{"redis://:hunter2@cache:6379", "redis://:[redacted:url_password]@cache:6379", "url_password"},
+		{"password: hunter2-very-long", "password: [redacted:password]", "password"},
+		{"DB_PASSWORD=Tr0ub4dor&3", "DB_PASSWORD=[redacted:password]", "password"},
+		{`{"client_secret": "a8f5f167f44f4964"}`, `{"client_secret": "[redacted:password]"}`, "password"},
+		{"glpat-" + "abcdefghij1234567890", "[redacted:gitlab_token]", "gitlab_token"},
+		{"npm_" + "abcdefghijklmnopqrstuvwxyz0123456789", "[redacted:npm_token]", "npm_token"},
+		{"rzp_live_" + "ABCDEFGHIJKLMN", "[redacted:razorpay_key]", "razorpay_key"},
+		{"tskey-" + "auth-kABCDEF1CNTRL-abcdefghijkl", "[redacted:tailscale_key]", "tailscale_key"},
+		{"SG." + "abcdefghijklmnopqrst.ABCDEFGHIJKLMNOPQRST", "[redacted:sendgrid_key]", "sendgrid_key"},
+	} {
+		out, rules, err := redact.Scrub(tc.in)
+		if err != nil || out != tc.want {
+			t.Errorf("%q -> %q (%v), want %q", tc.in, out, err, tc.want)
+		}
+		if tc.rule != "" && !reflect.DeepEqual(rules, []string{tc.rule}) {
+			t.Errorf("%q: rules = %v, want [%s]", tc.in, rules, tc.rule)
+		}
+		if again, more, _ := redact.Scrub(out); again != out || len(more) != 0 {
+			t.Errorf("second pass changed %q to %q (%v)", out, again, more)
+		}
+	}
+}
+
+// Notes talk about passwords and tokens all the time. Those sentences stay.
+func TestTalkingAboutSecretsIsLeftAlone(t *testing.T) {
+	for _, in := range []string{
+		"Password: ask Meera", "password: rotated on Monday", "The token: expired yesterday.", "secret: https://vault.internal/kv/2",
+		"API_KEY=${API_KEY}", "password=<ask the owner>", "token = $DOOT_TOKEN", "Password: available in the vault", "see http://localhost:8080/a@b",
+		"api key: see-the-vault", "https://example.com:443/user@host", "PIN 1234 5678 9012 3456", "Aadhaar 2345 6789 0123",
+	} {
+		if out, rules, err := redact.Scrub(in); err != nil || out != in {
+			t.Errorf("%q changed to %q (%v, %v)", in, out, rules, err)
+		}
+	}
+}
+
 func TestPEMBlockIsRemovedWhole(t *testing.T) {
 	out, _, err := redact.Scrub("before\n" + pemBlock + "\nafter")
 	if err != nil {

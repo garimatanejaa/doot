@@ -134,17 +134,39 @@ var markerRE = regexp.MustCompile(`(?i)doot[\s_-]*answer[\s_-]*label`)
 
 // defang removes anything in answer text that imitates the label: the marker,
 // and claims that the owner verified or approved it or that it is from the
-// owner's agent. Those statements are only ever made by the real label.
+// owner's agent. Those statements are only ever made by the real label. A
+// look-alike split up with invisible characters counts too, because the asker's
+// side drops those characters and would put it back together.
 func defang(body, owner string) string {
-	o := regexp.QuoteMeta(owner)
-	body = markerRE.ReplaceAllString(body, "[label removed]")
-	body = regexp.MustCompile(`(?i)(?:reviewed\s+and\s+)?(?:(?:not\s+)?verified|approved)\s+by\s+`+o).
-		ReplaceAllString(body, "[claim removed]")
-	body = regexp.MustCompile(`(?i)from\s+`+o+`['’]s\s+agent`).ReplaceAllString(body, "[claim removed]")
+	if plain := visible(body); plain != body {
+		if clean := removeClaims(plain, owner); clean != plain {
+			body = clean
+		}
+	}
+	body = removeClaims(body, owner)
 	if strings.TrimSpace(body) == "" {
 		return "No answer text was produced."
 	}
 	return body
+}
+
+func removeClaims(body, owner string) string {
+	o := regexp.QuoteMeta(owner)
+	body = markerRE.ReplaceAllString(body, "[label removed]")
+	body = regexp.MustCompile(`(?i)(?:reviewed\s+and\s+)?(?:(?:not\s+)?verified|approved)\s+by\s+`+o).
+		ReplaceAllString(body, "[claim removed]")
+	return regexp.MustCompile(`(?i)from\s+`+o+`['’]s\s+agent`).ReplaceAllString(body, "[claim removed]")
+}
+
+// visible drops characters that take up no space on the page.
+func visible(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r != '\n' && r != '\t' && (unicode.IsControl(r) || unicode.In(r, unicode.Cf,
+			unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector)) {
+			return -1
+		}
+		return r
+	}, s)
 }
 
 // labeledParts returns the artifact parts for an answer: the real label first,

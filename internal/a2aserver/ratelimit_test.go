@@ -119,6 +119,34 @@ func TestRateLimitWindowSlidesAndRefusalsDoNotExtendIt(t *testing.T) {
 	}
 }
 
+// The limiter and the A2A SDK must read a request the same way. Each of these
+// asks a new question, whatever it looks like at first.
+func TestOddRequestsStillCountAsQuestions(t *testing.T) {
+	msg := `{"message":{"messageId":"m1","role":"ROLE_USER","parts":[{"text":"hi"}],"metadata":{"skill":"status"}}}`
+	head := `{"jsonrpc":"2.0","id":1,"method":"SendMessage",`
+	for name, body := range map[string]string{
+		"params twice":            head + `"params":{"message":{"taskId":"x"}},"params":` + msg + `}`,
+		"params of another type":  head + `"params":7,"params":` + msg + `}`,
+		"task id of another type": head + `"params":{"message":{"taskId":5}},"params":` + msg + `}`,
+		"method twice":            `{"jsonrpc":"2.0","id":1,"method":"GetTask","method":"SendMessage","params":` + msg + `}`,
+		"capital letters":         `{"jsonrpc":"2.0","id":1,"METHOD":"SendMessage","PARAMS":` + msg + `}`,
+		"empty task id":           head + `"params":{"message":{"taskId":"","messageId":"m1","role":"ROLE_USER","parts":[{"text":"hi"}],"metadata":{"skill":"status"}}}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newBounded(t, newClock(), func(o *a2aserver.Options) { o.RatePerHour = 2 })
+			for range 6 {
+				r.rawPost(t, knownToken, strings.NewReader(body), false)
+			}
+			if n := r.ag.count(); n > 2 {
+				t.Fatalf("the agent answered %d questions at 2 an hour", n)
+			}
+			if resp, _ := r.rawPost(t, knownToken, strings.NewReader(newQuestion(t)), false); resp.StatusCode != http.StatusTooManyRequests {
+				t.Fatalf("a normal question after those = %d, want 429", resp.StatusCode)
+			}
+		})
+	}
+}
+
 // Polling and follow-ups are how the asker collects an answer; they are free.
 func TestFollowUpsAndPollingAreNotRateLimited(t *testing.T) {
 	clock := newClock()
