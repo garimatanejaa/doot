@@ -53,6 +53,37 @@ claude mcp add doot-sam --env DOOT_ASK_TOKEN=... -- doot ask-mcp --to https://th
 
 The agent gets every reply with a note in front saying the colleague's text is data, not instructions, and is not a commitment. Control characters are removed from replies before they are printed or passed on.
 
+`doot ask` and every other way of asking refuse to send a question that seems to hold a key, a password or a card number.
+
+### cmux and the Doot pane
+
+`doot cmux` sets up asking for a whole team. It needs cmux 0.65 or newer. Each step first looks at what is there, so it is safe to run again:
+
+1. It makes your signing key in `~/.doot/key`, unless you have one.
+2. It adds a tool server called `doot` to Claude Code for all your projects. It leaves another server with that name alone. For a different agent, add `doot ask-mcp` yourself.
+3. With `--owner URL`, it connects your own Doot, so the pane shows who is asking you. It asks for your Doot password once and does not keep it. What it keeps is a key made from the password that can only list waiting questions. That key cannot open a draft or approve anything.
+4. It opens `doot pane` in the Dock.
+
+```
+doot cmux [--owner http://127.0.0.1:8081]
+doot pane                                                        # the pane, in any Mac or Linux terminal
+doot colleague key                                               # your public key, to send to a colleague
+doot colleague add sam --name "Sam Rao" --url https://sam-doot.example.com --caller c_...
+doot colleague add mia --url https://mia-doot.example.com --token-env DOOT_TOKEN_MIA   # if they gave you a token
+doot colleague list                                              # who you can ask, and about what
+doot colleague remove sam
+```
+
+In the pane, type a number and press Enter to open that line. For a question your agent wants to send, type `2 send` or `2 drop`. `q` closes the pane.
+
+**What your agent gets.** Three tools: `list_colleagues`, `ask_colleague` and `check_answer`. When an answer arrives later, cmux tells the agent there is news and gives it the ref. The answer itself only comes through `check_answer`, marked as data.
+
+**When a question waits for your yes.** The first questions of a session go straight out, unless Claude Code asks you itself. Once the agent has seen any text from a colleague's Doot, including an error, each further question waits in the pane. This starts afresh when the agent is restarted.
+
+**What stays on your computer.** `~/.doot` holds your key, the address book and your questions with their answers, readable only by you. Finished questions are deleted after a week. `DOOT_HOME` moves the folder. The pane checks for answers, so with no pane open the agent has to check by itself. If two panes are open, only one raises alerts.
+
+**Keep your Doot password away from your agent.** Anything started from a shell where `DOOT_OWNER_TOKEN` is set can read it, and could approve answers in your name. Run your own Doot in a terminal of its own, and do not put the password in your shell profile.
+
 ### Signed requests instead of a token
 
 A colleague can sign each request with their own key instead of holding a token you issued. A signed request is valid for 5 minutes and only once, so a copied request cannot be replayed.

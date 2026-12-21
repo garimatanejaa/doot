@@ -117,8 +117,8 @@ func askCmd(ctx context.Context, args []string, getenv func(string) string, stdo
 	return errNotAnswered
 }
 
-// askMCP serves the ask_colleague and check_answer tools over stdio for one
-// colleague, for an agent such as Claude Code.
+// askMCP serves the asking tools over stdio for an agent such as Claude Code:
+// for one colleague with --to, or for everyone in the address book without it.
 func askMCP(ctx context.Context, args []string, getenv func(string) string, stderr io.Writer) error {
 	fs := newFlags("ask-mcp", stderr)
 	to := fs.String("to", getenv(askURLEnv), "the colleague's Doot URL (or "+askURLEnv+")")
@@ -128,6 +128,9 @@ func askMCP(ctx context.Context, args []string, getenv func(string) string, stde
 	}
 	if fs.NArg() != 0 {
 		return fmt.Errorf("unexpected argument %q", fs.Arg(0))
+	}
+	if *to == "" {
+		return serveTeam(ctx, getenv)
 	}
 	o, err := askOptions(*to, 0, getenv)
 	if err != nil {

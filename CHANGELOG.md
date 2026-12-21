@@ -7,6 +7,7 @@ Every change to Doot is recorded here, newest first. The format follows [Keep a 
 ## [Unreleased]
 
 ### Security
+- **Questions that seem to hold a secret are not sent.** `doot ask`, `doot ask-mcp` and the new pane refuse a question with a key, a password or a card number in it, and strip invisible characters from the rest. Why: an agent working in a code folder can pick up a key and paste it into a question. The chat app does not check this yet.
 - **Fixes from a security review of the whole repository.** Each one has a test that fails without it.
   - **Chat app, public demo.** A visitor could make the server download files from any address, freeze it for everyone with one long message, or use it as a free AI model. Messages are now rebuilt from the few fields the app uses, a question is at most 4,000 characters and a demo chat 24,000, and the limits count characters as well as requests. When the shared AI allowance runs out, the demo carries on with its script.
   - **Chat app, hostile colleagues.** A colleague's server could get past the click rule by hiding instructions in a task id, the question you approve could contain invisible text, a task id such as `constructor` could break the page for good, and an endless reply could use up the memory. The model no longer sees task ids, the card shows exactly what is sent, a chat that cannot be shown can be cleared with one click, and replies stop at 1 MiB. The approval stamp needs the label and its metadata to agree.
@@ -19,6 +20,12 @@ Every change to Doot is recorded here, newest first. The format follows [Keep a 
   - **CI.** The Fly settings are now secrets, because the public logs showed the topic names and the notes address. **Run `deploy/fly/setup-cd.sh` again before turning Fly deploys back on.** Every action is pinned to an exact commit.
 
 ### Added
+- **Ask from your own agent in cmux (task 21).** `doot cmux` makes your key, gives Claude Code the Doot tools and opens a Doot pane in cmux's Dock. Why: people should not have to leave the terminal they work in, or connect each colleague separately.
+  - **One connection for everyone.** `doot colleague add` saves a colleague once, and `doot ask-mcp` without `--to` serves them all.
+  - **The pane** (`doot pane`, in any Mac or Linux terminal) shows who is asking you, what your agent wants to send, and what colleagues answered. In cmux it also raises alerts, tells the agent when an answer has arrived, and opens your approval page beside the terminal.
+  - **A question waits for your yes** once your agent has read any reply, as in the chat app.
+  - **Your Doot password is not stored.** The pane keeps a key that can only list waiting questions, for the new `GET /waiting.json` on the owner page.
+- `doot caller add --public-key` now prints the command your colleague has to run.
 - **Chat app (task 20, `chat/`).** Ask your colleagues' Doots from a browser. An agent built with the Vercel AI SDK picks the colleague and topic, can ask several people in one step, and shows each answer with its source, date and approval. Answers that need approval appear on their own once the owner approves. Why: until now asking needed the command line, MCP or hand-written requests. Once the agent has read any colleague's reply, every further question waits for your click, so a reply cannot make your agent send something to someone else. With real colleagues configured the app needs a password (`DOOT_CHAT_PASSWORD`). The Go server is unchanged.
 - **A demo that needs no key and no server.** With nothing configured, the chat app has three made-up colleagues and lets the visitor play the owner who approves. It can be hosted on Vercel with the root directory set to `chat`.
 - **Contract tests across both languages.** One set of checks runs against the demo's sample colleagues and, with `npm run test:e2e` and in CI, against the real Go server, including an approval on its owner page.

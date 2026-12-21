@@ -357,3 +357,68 @@ func TestDecidedRequestShowsNoFormsAndCannotBeRedecided(t *testing.T) {
 		t.Fatal("a decided request was changed")
 	}
 }
+
+func (p *pageRig) watch(t *testing.T, method, path, authorization string) resp {
+	t.Helper()
+	req, err := http.NewRequest(method, p.srv.URL+path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if authorization != "" {
+		req.Header.Set("Authorization", authorization)
+	}
+	r, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Body.Close()
+	b, _ := io.ReadAll(r.Body)
+	return resp{r, string(b)}
+}
+
+func TestTheWatchKeyListsQuestionsAndNothingElse(t *testing.T) {
+	p := newPage(t)
+	it := item("t1")
+	it.DraftText = "the DRAFT says yes"
+	if err := p.q.Submit(context.Background(), it); err != nil {
+		t.Fatal(err)
+	}
+	key := "Bearer " + approval.WatchKey(ownerToken)
+
+	r := p.watch(t, http.MethodGet, "/waiting.json", key)
+	if r.StatusCode != http.StatusOK || !strings.Contains(r.body, `"id":"t1"`) || !strings.Contains(r.body, "Bob Colleague") {
+		t.Fatalf("%d %s", r.StatusCode, r.body)
+	}
+	if strings.Contains(r.body, "DRAFT") {
+		t.Fatalf("the draft is in the list: %s", r.body)
+	}
+	// It opens no draft and decides nothing, whichever way it is presented.
+	for _, path := range []string{"/", "/request/t1", "/request/t1/approve", "/request/t1/reject", "/nope"} {
+		for _, method := range []string{http.MethodGet, http.MethodPost} {
+			if r := p.watch(t, method, path, key); r.StatusCode != http.StatusUnauthorized {
+				t.Errorf("%s %s with the watch key: %d", method, path, r.StatusCode)
+			}
+			if r := p.do(t, method, path, nil, "owner", approval.WatchKey(ownerToken)); r.StatusCode != http.StatusUnauthorized {
+				t.Errorf("%s %s with the watch key as password: %d", method, path, r.StatusCode)
+			}
+		}
+	}
+	if got, err := p.q.Get(context.Background(), "t1"); err != nil || got.State != approval.StatePending {
+		t.Fatalf("%+v %v", got, err)
+	}
+}
+
+func TestTheListNeedsTheWatchKey(t *testing.T) {
+	p := newPage(t)
+	for name, auth := range map[string]string{
+		"nothing": "", "empty": "Bearer ", "wrong": "Bearer " + strings.Repeat("0", 64), "no scheme": approval.WatchKey(ownerToken),
+		"another owner's": "Bearer " + approval.WatchKey(ownerToken+"x"), "the password itself": "Bearer " + ownerToken,
+	} {
+		if r := p.watch(t, http.MethodGet, "/waiting.json", auth); r.StatusCode != http.StatusUnauthorized {
+			t.Errorf("%s: %d", name, r.StatusCode)
+		}
+	}
+	if r := p.watch(t, http.MethodPost, "/waiting.json", "Bearer "+approval.WatchKey(ownerToken)); r.StatusCode == http.StatusOK {
+		t.Error("POST accepted")
+	}
+}
