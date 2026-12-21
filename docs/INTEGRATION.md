@@ -112,6 +112,8 @@ The asker resolves the card, sends one question per topic, and reads the label. 
 
 ## 3. Asker side: what the asker's agent must do
 
+For a person asking from a browser, the chat app does all of this: see [`chat/README.md`](../chat/README.md). The rest of this section is for connecting your own agent.
+
 ### 3.1 Configuration
 
 Keep these in the agent's secret store, not in prompts, logs or files that get committed:
