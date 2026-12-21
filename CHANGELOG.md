@@ -20,6 +20,7 @@ Every change to Doot is recorded here, newest first. The format follows [Keep a 
   - **CI.** The Fly settings are now secrets, because the public logs showed the topic names and the notes address. **Run `deploy/fly/setup-cd.sh` again before turning Fly deploys back on.** Every action is pinned to an exact commit.
 
 ### Added
+- **Install with Homebrew.** `brew install garimatanejaa/tap/doot`, for Mac and Linux, with no Go needed. A new version is released by changing `cmd/doot/VERSION` on `main`: it is built, installed on a real Mac and only then published. `doot version` prints it, and `doot cmux` points Claude Code at a path that survives `brew upgrade`.
 - **Ask from your own agent in cmux (task 21).** `doot cmux` makes your key, gives Claude Code the Doot tools and opens a Doot pane in cmux's Dock. Why: people should not have to leave the terminal they work in, or connect each colleague separately.
   - **One connection for everyone.** `doot colleague add` saves a colleague once, and `doot ask-mcp` without `--to` serves them all.
   - **The pane** (`doot pane`, in any Mac or Linux terminal) shows who is asking you, what your agent wants to send, and what colleagues answered. In cmux it also raises alerts, tells the agent when an answer has arrived, and opens your approval page beside the terminal.

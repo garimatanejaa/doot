@@ -167,7 +167,7 @@ func runWith(ctx context.Context, env config.Env, ln, ownerLn net.Listener) erro
 	handler, err := a2aserver.New(a2aserver.Options{
 		Name:        "Doot",
 		Description: "An agent that answers questions from its owner's shared notes, subject to the owner's approval.",
-		Version:     "0.1.0",
+		Version:     version(),
 		PublicURL:   env.PublicURL,
 		Callers:     db,
 		Gate:        gate,
