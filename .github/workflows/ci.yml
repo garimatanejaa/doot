@@ -174,7 +174,8 @@ jobs:
           card="$(docker compose exec -T tailscale wget -qO- http://doot:8080/.well-known/agent-card.json)"
           grep -q 'https://doot.stub.ts.net' <<< "$card"
           # and refuses a question that has no caller's signature or token.
-          docker compose exec -T tailscale wget -S -qO- --post-data= http://doot:8080/invoke 2>&1 | grep -q ' 401'
+          refused="$(docker compose exec -T tailscale wget -S -qO- --post-data= http://doot:8080/invoke 2>&1 || true)"
+          grep -q ' 401' <<< "$refused"
 
           # Running it again asks nothing and changes nothing.
           cp .env ../env.before
