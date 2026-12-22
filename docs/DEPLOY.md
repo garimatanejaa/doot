@@ -1,6 +1,6 @@
 # Deploying Doot on an always-on machine
 
-> Using Fly.io instead of your own machine? See [`DEPLOY-FLY.md`](DEPLOY-FLY.md).
+> On a free Oracle Cloud server, follow [`DEPLOY-ORACLE.md`](DEPLOY-ORACLE.md): one command does sections 5 to 7 here. Using Fly.io? See [`DEPLOY-FLY.md`](DEPLOY-FLY.md).
 
 This guide puts Doot on a Linux machine that stays on, so a colleague's agent can reach it any time without your own computer running. It uses Docker Compose and Tailscale, and works on any host that can run Docker.
 
@@ -46,7 +46,7 @@ You need an **always-on Linux machine with Docker**, about 1 GB of memory, and a
 | --- | --- | --- |
 | A spare computer or Raspberry Pi at home or work, left on | Free | Always on, but not your daily computer. Needs reliable power and Wi-Fi. No card or account needed |
 | A small VPS (any provider) | Roughly $4 to $6 a month | Simplest to keep running. Needs a payment method |
-| Oracle Cloud "Always Free" server | $0, but a card is needed to sign up | Terms changed in 2026; idle free servers can be reclaimed |
+| Oracle Cloud "Always Free" server | $0, but a card is needed to sign up | Step by step, with one setup command: [`DEPLOY-ORACLE.md`](DEPLOY-ORACLE.md). Idle free servers are stopped unless the account is Pay As You Go |
 | Fly.io | $0 in practice with a card on file ($5 monthly allowance covers about $3 of use); only a 7-day $1 credit without one | Does not use these Compose files. Has its own guide and image: [`DEPLOY-FLY.md`](DEPLOY-FLY.md) |
 | Free "sleeping" web hosts | Free | Not suitable: they stop when idle and lose waiting approvals and the database |
 

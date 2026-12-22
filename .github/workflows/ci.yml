@@ -130,6 +130,66 @@ jobs:
         working-directory: chat
         run: npm run test:e2e
 
+  # The one-command server setup (deploy/setup-server.sh), from nothing, on the kind of machine a
+  # free Oracle Ampere server is: arm64 Ubuntu. Tailscale needs a real account, so a stand-in
+  # plays it (deploy/test/tailscale-stub.yml). Nothing is logged in to, so the image must be public.
+  server:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Set up a Doot server with one command, twice
+        working-directory: deploy
+        env:
+          COMPOSE_FILE: docker-compose.yml:test/tailscale-stub.yml
+          DOOT_SETUP_SKIP_PUBLIC_CHECK: "1"
+          DOOT_OWNER_NAME: CI Owner
+          DOOT_MODEL_PROVIDER: gemini
+          GEMINI_API_KEY: ci-not-a-real-key
+          NOTES_REPO: https://github.com/${{ github.repository }}.git
+          NOTES_GIT_TOKEN: ""
+          NOTES_FOLDER: testdata/notes
+          TS_AUTHKEY: tskey-auth-ci-stub
+        run: |
+          set -euo pipefail
+          uname -m
+          bash setup-server.sh < /dev/null 2>&1 | tee ../setup.log
+
+          # Settings: private, filled in by the setup, and the one-off key forgotten.
+          test "$(stat -c %a .env)" = 600
+          grep -qx "DOOT_PUBLIC_URL='https://doot.stub.ts.net'" .env
+          grep -qx "DOOT_OWNER_URL='https://doot.stub.ts.net:8443'" .env
+          grep -qx "TS_AUTHKEY=''" .env
+          [ "$(grep -c '^DOOT_OWNER_TOKEN=' .env)" = 1 ]
+          ! grep -qE 'ci-not-a-real-key|tskey-auth-ci-stub' ../setup.log
+
+          # One topic per notes folder, each waiting for the owner's approval.
+          cat topics.yaml
+          grep -q 'name: decisions' topics.yaml
+          grep -q 'name: status' topics.yaml
+          ! grep -q 'mode: auto' topics.yaml
+
+          # Doot runs, and gives the address the setup filled in.
+          card="$(docker compose exec -T tailscale wget -qO- http://doot:8080/.well-known/agent-card.json)"
+          grep -q 'https://doot.stub.ts.net' <<< "$card"
+          # and refuses a question that has no caller's signature or token.
+          refused="$(docker compose exec -T tailscale wget -S -qO- --post-data= http://doot:8080/invoke 2>&1 || true)"
+          grep -q ' 401' <<< "$refused"
+
+          # Running it again asks nothing and changes nothing.
+          cp .env ../env.before
+          bash setup-server.sh < /dev/null > ../setup2.log 2>&1
+          cmp .env ../env.before
+          grep -q 'Doot is running.' ../setup2.log
+
+      - name: What the server did
+        if: failure()
+        working-directory: deploy
+        env:
+          COMPOSE_FILE: docker-compose.yml:test/tailscale-stub.yml
+        run: docker compose ps -a; docker compose logs --tail 40
+
   image:
     needs: test
     runs-on: ubuntu-latest
