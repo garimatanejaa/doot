@@ -17,6 +17,7 @@ import (
 
 const usage = `usage:
   doot                                       run the service
+  doot version                               print the version
   doot caller add --name NAME --topics a,b [--public-key KEY]
                                              add a caller; prints their token once (or registers their key)
   doot caller list                           list callers

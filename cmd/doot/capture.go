@@ -259,10 +259,14 @@ func captureReview(sub string, args []string, getenv func(string) string, stdout
 // isLocalCommand: commands that run on the owner's or asker's own machine and
 // need none of the service's settings.
 func isLocalCommand(args []string) bool {
-	return isAskCommand(args) || isTeamCommand(args) || (len(args) > 0 && args[0] == "capture")
+	return isVersionCommand(args) || isAskCommand(args) || isTeamCommand(args) || (len(args) > 0 && args[0] == "capture")
 }
 
 func runLocalCommand(ctx context.Context, args []string, getenv func(string) string, stdout, stderr io.Writer) error {
+	if isVersionCommand(args) {
+		_, err := fmt.Fprintln(stdout, "doot", version())
+		return err
+	}
 	if args[0] == "capture" {
 		return captureCmd(ctx, args[1:], getenv, stdout, stderr)
 	}

@@ -79,7 +79,7 @@ Questions arrive on port 8080. You approve answers at `http://127.0.0.1:8081` (u
 <img src="docs/images/pane.png" width="420" alt="The Doot pane: a question waiting for your approval, a question your agent wants to send, and an approved answer">
 
 ```
-go build -o ~/bin/doot ./cmd/doot      # any folder on your PATH
+brew install garimatanejaa/tap/doot
 doot cmux                              # run it inside cmux
 ```
 
