@@ -70,7 +70,7 @@ go run ./cmd/doot
 go run ./cmd/doot caller add --name "Sam" --topics project-status   # prints Sam's token once
 ```
 
-Questions arrive on port 8080. You approve answers at `http://127.0.0.1:8081` (user `owner`). To let colleagues reach it, see [Fly.io](docs/DEPLOY-FLY.md) or [Docker and Tailscale](docs/DEPLOY.md).
+Questions arrive on port 8080. You approve answers at `http://127.0.0.1:8081` (user `owner`). To let colleagues reach it, put it on a [free Oracle Cloud server](docs/DEPLOY-ORACLE.md) with one command, or see [Docker and Tailscale](docs/DEPLOY.md) for any other machine.
 
 ## Ask from your own agent, in cmux
 
@@ -127,5 +127,5 @@ Built and tested with stand-in models, and with Gemini on sample notes. It has n
 - [Integration guide](docs/INTEGRATION.md): setting Doot up between two people and their agents.
 - [How to write notes](docs/NOTES-GUIDE.md) the agent can answer from, with templates.
 - Design: [high level](docs/HLD.md), [low level](docs/LLD.md), [rules and layout](docs/IMPLEMENTATION.md), [task list](docs/TASKS.md).
-- Running it: [Fly.io](docs/DEPLOY-FLY.md), [Docker Compose and Tailscale](docs/DEPLOY.md), [branch previews](docs/BRANCH-PREVIEW.md).
+- Running it: [a free Oracle Cloud server](docs/DEPLOY-ORACLE.md), [Docker Compose and Tailscale](docs/DEPLOY.md), [Fly.io](docs/DEPLOY-FLY.md), [branch previews](docs/BRANCH-PREVIEW.md).
 - [Changelog](CHANGELOG.md).

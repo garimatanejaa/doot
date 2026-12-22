@@ -1,0 +1,15 @@
+# For tests only: stands in for Tailscale, which needs a real account. It answers
+# `tailscale status --json` as a signed-in machine called doot.stub.ts.net would.
+#   COMPOSE_FILE=docker-compose.yml:test/tailscale-stub.yml
+services:
+  tailscale:
+    image: alpine:3.21
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        cat > /usr/local/bin/tailscale <<'EOF'
+        #!/bin/sh
+        echo '{"BackendState":"Running","Self":{"DNSName":"doot.stub.ts.net."}}'
+        EOF
+        chmod +x /usr/local/bin/tailscale
+        exec sleep 86400
