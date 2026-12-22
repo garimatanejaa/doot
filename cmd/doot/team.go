@@ -382,8 +382,9 @@ func cmuxCmd(ctx context.Context, args []string, getenv func(string) string, sys
 		return err
 	}
 	if strings.Contains(self, "go-build") {
-		return errors.New("this copy of Doot disappears when it stops; build one first: go build -o ~/bin/doot ./cmd/doot")
+		return errors.New("this copy of Doot disappears when it stops; install one first: brew install garimatanejaa/tap/doot")
 	}
+	self = lasting(self, sys.look)
 	dir, err := contacts.Dir(getenv)
 	if err != nil {
 		return err
@@ -442,6 +443,22 @@ func cmuxCmd(ctx context.Context, args []string, getenv func(string) string, sys
 		fmt.Fprintln(stdout, "Opened the Doot pane in the Dock, on the right.")
 	}
 	return nil
+}
+
+// lasting prefers the doot on your PATH when it is this same program. Homebrew
+// keeps each version in its own folder and deletes the old one on an update, so
+// nothing that outlives this run may point into that folder.
+func lasting(self string, look func(string) (string, error)) string {
+	onPath, err := look("doot")
+	if err != nil || !filepath.IsAbs(onPath) {
+		return self
+	}
+	a, errA := filepath.EvalSymlinks(onPath)
+	b, errB := filepath.EvalSymlinks(self)
+	if errA != nil || errB != nil || a != b {
+		return self
+	}
+	return onPath
 }
 
 // joinClaude gives Claude Code the Doot tools, for every project.

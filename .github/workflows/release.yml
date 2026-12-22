@@ -1,0 +1,161 @@
+# A release is a change to cmd/doot/VERSION on main. When that version has no GitHub release yet,
+# this builds Doot for Mac and Linux, installs it with Homebrew on a real Mac, and only then
+# publishes the release. Any other push to main releases nothing. On a pull request it does
+# everything except publish.
+# Homebrew follows: garimatanejaa/homebrew-tap picks up doot.rb from the newest release every hour.
+name: release
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - cmd/**
+      - scripts/formula.sh
+      - .github/workflows/release.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      build: ${{ steps.v.outputs.build }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Is this version new?
+        id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          version="$(tr -d '[:space:]' < cmd/doot/VERSION)"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "VERSION must look like 1.2.3"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [ "$EVENT" = push ] && gh release view "v$version" > /dev/null 2>&1; then
+            echo "v$version is already released: nothing to do."
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    needs: check
+    if: needs.check.outputs.build == 'true'
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: go.mod
+
+      - name: Build and embed the home page
+        working-directory: web
+        run: npm ci --ignore-scripts --no-audit --no-fund && npm run build:embed
+
+      - run: go test ./cmd/doot -count=1
+
+      - name: Build for Mac and Linux
+        run: |
+          mkdir dist
+          for target in darwin/arm64 darwin/amd64 linux/arm64 linux/amd64; do
+            os="${target%/*}" arch="${target#*/}"
+            CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -trimpath -ldflags="-s -w" -o "build/$os-$arch/doot" ./cmd/doot
+            tar -C "build/$os-$arch" -czf "dist/doot-$VERSION-$os-$arch.tar.gz" doot
+          done
+          (cd dist && shasum -a 256 *.tar.gz > checksums.txt && cat checksums.txt)
+          bash scripts/formula.sh "$VERSION" dist/checksums.txt \
+            "https://github.com/garimatanejaa/doot/releases/download/v$VERSION" > dist/doot.rb
+          ls -la dist
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: dist
+          retention-days: 7
+
+  mac:
+    needs: [check, build]
+    runs-on: macos-latest
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist
+
+      - name: Install with Homebrew, as a person would
+        run: |
+          brew tap-new --no-git doot/trial > /dev/null
+          tap="$(brew --repository doot/trial)"
+          cp dist/doot.rb "$tap/Formula/doot.rb"
+          brew style doot/trial/doot
+          # The same formula, reading the archives from here because they are not published yet.
+          bash scripts/formula.sh "$VERSION" dist/checksums.txt "file://$PWD/dist" > "$tap/Formula/doot.rb"
+          brew install doot/trial/doot
+          brew test doot/trial/doot
+
+      - name: Setup points at the link that survives an update
+        run: |
+          export DOOT_HOME="$RUNNER_TEMP/doot" FAKE="$RUNNER_TEMP/fake"
+          mkdir -p "$FAKE"
+          printf '#!/bin/sh\necho "$@" >> "%s/claude.log"\n[ "$2" != get ]\n' "$FAKE" > "$FAKE/claude"
+          printf '#!/bin/sh\necho "$@" >> "%s/cmux.log"\n' "$FAKE" > "$FAKE/cmux"
+          chmod +x "$FAKE/claude" "$FAKE/cmux"
+          PATH="$FAKE:$PATH" CMUX_WORKSPACE_ID=w doot cmux
+          cat "$FAKE/claude.log" "$FAKE/cmux.log"
+          grep -q -- "-- $(brew --prefix)/bin/doot ask-mcp" "$FAKE/claude.log"
+          grep -q "'$(brew --prefix)/bin/doot' 'pane'" "$FAKE/cmux.log"
+          ! grep -q Cellar "$FAKE/claude.log" "$FAKE/cmux.log"
+
+      - name: The pane opens and closes in a Mac terminal
+        run: |
+          export DOOT_HOME="$RUNNER_TEMP/doot"
+          python3 - <<'PY'
+          import os, pty, select, sys, time
+          pid, fd = pty.fork()
+          if pid == 0:
+              os.execvp("doot", ["doot", "pane"])
+          seen, end, typed = b"", time.time() + 20, False
+          while time.time() < end:
+              if select.select([fd], [], [], 0.2)[0]:
+                  try:
+                      seen += os.read(fd, 65536)
+                  except OSError:
+                      break
+              if b"Nothing waiting" in seen and not typed:
+                  os.write(fd, b"q\n")
+                  typed = True
+          _, status = os.waitpid(pid, 0)
+          print(seen.decode(errors="replace"))
+          sys.exit(0 if typed and status == 0 else 1)
+          PY
+
+  publish:
+    needs: [check, build, mac]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # tag and release
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: v${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist
+      - run: gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$TAG" --generate-notes

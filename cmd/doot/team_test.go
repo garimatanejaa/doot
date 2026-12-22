@@ -189,3 +189,34 @@ func TestColleagueAddRefusesATokenOnTheCommandLine(t *testing.T) {
 		t.Fatalf("%v %s", err, out)
 	}
 }
+
+// Homebrew keeps each version in its own folder and links the newest one.
+func TestSetupPointsAtTheLinkThatSurvivesAnUpdate(t *testing.T) {
+	dir := t.TempDir()
+	cellar := filepath.Join(dir, "Cellar", "doot", "0.1.0", "bin", "doot")
+	link := filepath.Join(dir, "bin", "doot")
+	other := filepath.Join(dir, "other")
+	for _, d := range []string{filepath.Dir(cellar), filepath.Dir(link)} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, f := range []string{cellar, other} {
+		if err := os.WriteFile(f, nil, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(cellar, link); err != nil {
+		t.Skip("no symlinks here")
+	}
+	at := func(p string) func(string) (string, error) { return func(string) (string, error) { return p, nil } }
+	if got := lasting(cellar, at(link)); got != link {
+		t.Errorf("got %s", got)
+	}
+	if got := lasting(cellar, at(other)); got != cellar {
+		t.Errorf("another program called doot was used: %s", got)
+	}
+	if got := lasting(cellar, func(string) (string, error) { return "", errors.New("none") }); got != cellar {
+		t.Errorf("got %s", got)
+	}
+}

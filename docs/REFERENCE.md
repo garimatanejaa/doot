@@ -23,6 +23,18 @@ export GEMINI_API_KEY=...               # a free key from Google AI Studio works
 
 **Privacy:** on Google's free tier, what you send (the questions and the notes the model reads) may be used to improve Google products and reviewed by people, and Google advises against sending sensitive or personal information. Use Gemini's free tier only with sample or non-sensitive notes. For real notes use a paid key or the Anthropic API. Doot logs a warning at startup when Gemini is selected. Free-tier rate limits are low and vary by model.
 
+### Installing and updating
+
+```
+brew install garimatanejaa/tap/doot      # Mac and Linux, no Go needed
+brew upgrade doot
+doot version
+```
+
+Without Homebrew, download the archive for your system from the [releases page](https://github.com/garimatanejaa/doot/releases), or build it with Go 1.26: `go build -o doot ./cmd/doot`.
+
+**Releasing.** Change `cmd/doot/VERSION` on `main`. `release.yml` builds that version, installs it with Homebrew on a Mac, and publishes it if that works. `garimatanejaa/homebrew-tap` picks it up within the hour.
+
 ### Callers and the audit log
 
 ```
